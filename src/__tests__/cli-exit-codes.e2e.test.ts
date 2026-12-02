@@ -76,6 +76,10 @@ let configDir: string;
 let daemon: ChildProcess;
 let extension: WebSocket;
 let nextAck: Ack = { success: true, result: [] };
+/** While true, a WebMCP call waits on "the person": the extension says so and answers only when released. */
+let holdForPerson = false;
+let releaseHeld: ((ack: Ack) => void) | null = null;
+const cancelledDispatches: number[] = [];
 /** Every tool the extension was actually asked to run. One entry, one cap unit. */
 const dispatched: string[] = [];
 /** The arguments each of those dispatches carried, in the same order. */
@@ -83,7 +87,7 @@ const dispatchedArgs: Array<Record<string, unknown>> = [];
 /** Every hello frame the daemon sent: its client list, as the sidebar sees it. */
 const hellos: Array<{ clients?: Array<{ name: string; version: string; role: string }> }> = [];
 /** The master-gate state the fake extension reports, as the real one does. */
-let systemStatus: Record<string, boolean> | null = null;
+let systemStatus: Record<string, boolean | number | string | null> | null = null;
 const initSession: Record<string, unknown> = {
   type: 'init_session',
   session_id: 'test-session',
@@ -151,9 +155,22 @@ async function connectExtension(): Promise<void> {
 
   extension.on('message', (raw) => {
     const frame = JSON.parse(String(raw));
+    if (frame.type === 'cancel_dispatch') cancelledDispatches.push(frame.seq_num);
     if (frame.type === 'dispatch_tool') {
       dispatched.push(frame.tool);
       dispatchedArgs.push(frame.args);
+      const answer = (ack: Ack) => extension.send(JSON.stringify({
+        type: 'dispatch_ack', session_id: frame.session_id, seq_num: frame.seq_num, counter: 1, system_status: systemStatus, ...ack,
+      }));
+      if (frame.tool === 'call_webmcp_tool' && holdForPerson) {
+        // What the real extension sends the moment an approval prompt opens.
+        extension.send(JSON.stringify({
+          type: 'dispatch_tool_pending', session_id: frame.session_id, seq_num: frame.seq_num,
+          expected_timeout_ms: 330_000, reason: 'awaiting_user_consent',
+        }));
+        releaseHeld = answer;
+        return;
+      }
       if (frame.tool === 'export_script') extension.send(JSON.stringify({
         type: 'dispatch_tool_pending', session_id: frame.session_id, seq_num: frame.seq_num,
         expected_timeout_ms: 90_000,
@@ -399,6 +416,109 @@ describe('CLI exit codes, end to end', () => {
       // Without either, the envelope is what it was.
       const boxed = JSON.parse((await runCli(['resource', 'script-remotes'])).stdout);
       assert.equal(typeof boxed.contents[0].text, 'string');
+    });
+
+    it('skills lists the handbooks, and skill prints one, or one of its files, as markdown', async () => {
+      const listed = await runCli(['skills']);
+      assert.equal(listed.code, 0, listed.stderr);
+      const { skills } = JSON.parse(listed.stdout);
+      assert.deepEqual(skills.map((skill: { name: string }) => skill.name), ['agentscripts', 'script-decisions', 'script-remotes', 'userscripts']);
+      const remotes = skills.find((skill: { name: string }) => skill.name === 'script-remotes');
+      assert.ok(remotes.description.length > 50);
+      assert.ok(remotes.files.some((file: { path: string }) => file.path === 'SKILL.md'));
+      assert.ok(remotes.files.some((file: { path: string }) => file.path === 'references/handover.md'));
+
+      // The text itself, not JSON: what the 22 November agents had to unwrap by hand.
+      const main = await runCli(['skill', 'script-remotes']);
+      assert.equal(main.code, 0, main.stderr);
+      assert.match(main.stdout, /^---\nname: script-remotes\ndescription: "/);
+      assert.match(main.stdout, /\n## More in this skill\n/);
+      assert.match(main.stdout, /customaise skill script-remotes <file>/);
+      const whole = await runCli(['resource', 'script-remotes', '--raw']);
+      assert.ok(main.stdout.length < whole.stdout.length * 0.6, 'SKILL.md should be well under the whole handbook');
+
+      const reference = await runCli(['skill', 'script-remotes', 'references/handover.md']);
+      assert.equal(reference.code, 0, reference.stderr);
+      assert.match(reference.stdout, /^## Waiting for a hand-over/);
+
+      const boxed = JSON.parse((await runCli(['skill', 'script-remotes', 'references/handover.md', '--json'])).stdout);
+      assert.equal(boxed.text, reference.stdout);
+      assert.equal(boxed.uri, 'skill://customaise/script-remotes/references/handover.md');
+      const file = join(configDir, 'skill.md');
+      const written = JSON.parse((await runCli(['skill', 'agentscripts', '-o', file])).stdout);
+      assert.equal(written.file, file);
+      assert.match(readFileSync(file, 'utf8'), /^---\nname: agentscripts\n/);
+
+      // A name or a file it does not have is a usage error that says what there is.
+      const noSkill = await runCli(['skill', 'no-such']);
+      assert.equal(noSkill.code, 2);
+      assert.match(noSkill.stderr, /There are: agentscripts, script-decisions, script-remotes, userscripts/);
+      const noFile = await runCli(['skill', 'agentscripts', 'references/nope.md']);
+      assert.equal(noFile.code, 2);
+      assert.match(noFile.stderr, /references\/cm-devtools\.md/);
+    });
+
+    it('call --detach answers with a task while a person decides, and task wait prints the result as call would', async () => {
+      holdForPerson = true;
+      try {
+        const started = Date.now();
+        const detached = await runCli(['call', 'shop_fill', '--tab', '1', '--detach']);
+        assert.equal(detached.code, 0, detached.stderr);
+        assert.ok(Date.now() - started < 8_000, 'a detached call must not wait for the person');
+        const { task, next } = JSON.parse(detached.stdout);
+        assert.match(task.id, /^cmt_/);
+        assert.equal(task.status, 'working');
+        assert.match(task.statusMessage, /approve shop_fill in Customaise/);
+        assert.equal(next, `customaise task wait ${task.id}`);
+        assert.match(detached.stderr, /customaise task wait cmt_/);
+
+        // Still with the person: get says so, and a short wait says waiting.
+        const peek = JSON.parse((await runCli(['task', 'get', task.id])).stdout);
+        assert.equal(peek.task.status, 'working');
+        const early = await runCli(['task', 'wait', task.id, '--timeout', '1']);
+        assert.equal(early.code, 0, early.stderr);
+        assert.equal(JSON.parse(early.stdout).waiting, true);
+
+        // The person approves; the tool runs; wait prints what call would have.
+        releaseHeld!({ success: true, result: { filled: 3 } });
+        const waited = await runCli(['task', 'wait', task.id]);
+        assert.equal(waited.code, 0, waited.stderr);
+        assert.match(waited.stdout, /"filled":3/);
+        assert.doesNotMatch(waited.stdout, /"taskId"|resultType/);
+      } finally { holdForPerson = false; releaseHeld = null; }
+    });
+
+    it('a detached call the person denies exits as a denied call does; cancelling one closes its prompt', async () => {
+      holdForPerson = true;
+      try {
+        const first = JSON.parse((await runCli(['call', 'shop_fill', '--tab', '1', '--detach'])).stdout).task;
+        releaseHeld!({ success: false, error: 'The user denied this request.', error_data: { type: 'consent_denied' } });
+        const denied = await runCli(['task', 'wait', first.id]);
+        assert.equal(denied.code, 6, denied.stdout + denied.stderr);
+
+        const second = JSON.parse((await runCli(['call', 'shop_fill', '--tab', '1', '--detach'])).stdout).task;
+        const before = cancelledDispatches.length;
+        const cancelled = await runCli(['task', 'cancel', second.id]);
+        assert.equal(cancelled.code, 0, cancelled.stderr);
+        assert.equal(JSON.parse(cancelled.stdout).task.status, 'cancelled');
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.equal(cancelledDispatches.length, before + 1, 'the extension was not told to close the approval prompt');
+        const after = await runCli(['task', 'wait', second.id]);
+        assert.equal(after.code, 1);
+
+        // An id nothing holds: it expired, or the daemon restarted.
+        const unknown = await runCli(['task', 'get', 'cmt_00000000-0000-4000-8000-000000000000']);
+        assert.equal(unknown.code, 8);
+        assert.match(unknown.stderr, /Task not found/);
+      } finally { holdForPerson = false; releaseHeld = null; }
+    });
+
+    it('call --detach on a tool that needs no approval answers at once, as call does', async () => {
+      nextAck = { success: true, result: { read: 'now' } };
+      const plain = await runCli(['call', 'page_read', '--tab', '1', '--detach']);
+      assert.equal(plain.code, 0, plain.stderr);
+      assert.match(plain.stdout, /"read":"now"/);
+      assert.doesNotMatch(plain.stdout, /"task"/);
     });
 
     it('call --args-file sends the JSON in the file, and refuses both forms together', async () => {
@@ -648,6 +768,33 @@ describe('CLI exit codes, end to end', () => {
         'a healthy gate must not nag');
       const doctor = await runCli(['doctor']);
       assert.equal(JSON.parse(doctor.stdout).data.userScripts, 'enabled');
+    });
+
+    it('doctor names the extension build that is answering, and only while it is attached', async () => {
+      // Chrome keeps an unpacked extension's old worker until its card is
+      // reloaded, so the folder on disk does not say which build runs.
+      const before = systemStatus;
+      let data = JSON.parse((await runCli(['doctor'])).stdout).data;
+      // An extension before 1.7.0 does not say.
+      assert.equal(data.extensionVersion, 'unknown');
+      assert.equal(data.extensionBuildHash, 'unknown');
+      systemStatus = { ...before, extensionVersion: '1.7.0', extensionBuildHash: '9a561427' };
+      try {
+        await reconnectExtension();
+        data = JSON.parse((await runCli(['doctor'])).stdout).data;
+        assert.equal(data.extensionVersion, '1.7.0');
+        assert.equal(data.extensionBuildHash, '9a561427');
+        // The leader keeps the last status after the extension goes; an old
+        // build named beside "not connected" would mislead.
+        extension.close();
+        await new Promise((r) => setTimeout(r, 500));
+        data = JSON.parse((await runCli(['doctor'])).stdout).data;
+        assert.notEqual(data.extension, 'connected');
+        assert.equal(data.extensionBuildHash, 'unknown');
+      } finally {
+        systemStatus = before;
+        await connectExtension();
+      }
     });
 
     it('rejects a bare --timeout like every other value flag', async () => {

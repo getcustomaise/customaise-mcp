@@ -30,6 +30,9 @@ import { buildPrimer, PRIMER_BEGIN, PRIMER_END } from './primer.js';
 import { installCrashGuard, connectToDaemon } from './connect.js';
 import { PKG_VERSION } from '../build-server.js';
 import { readState, writeState, resolveTab } from './state.js';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+import { createTaskRpc } from './task-rpc.js';
+import type { Skill } from '@modelcontextprotocol/client/ext/skills';
 
 let pretty = false;
 
@@ -45,11 +48,16 @@ function fail(code: number, message: string): never {
 
 const USAGE = `customaise ${PKG_VERSION}: drive the Customaise extension from a terminal
 
-  customaise doctor                       bridge, sign-in, tier, quota, gate
+  customaise doctor                       bridge, build, sign-in, tier, quota, gate
       --script ID [--operation ID]         inspect a save after a timeout
   customaise tools [--tab N]              WebMCP tools registered on a tab
-  customaise call <tool> [--args JSON | --args-file FILE]
-                                          invoke a WebMCP tool
+  customaise call <tool> [--args JSON | --args-file FILE] [--tab N] [--detach]
+                                          invoke a WebMCP tool. --detach does not wait for a
+                                          person's approval: it prints a task id at once
+  customaise task wait <id> [--timeout SEC]
+                                          the result of a detached call, once the person has
+                                          decided; answers waiting: true at the timeout
+  customaise task get <id> | cancel <id>  how a detached call stands; stop following one
   customaise scripts list                 installed scripts
   customaise scripts get <id> -o FILE     write a script to a local file
   customaise scripts install FILE [--id ID]  push a local file into Customaise
@@ -80,7 +88,13 @@ const USAGE = `customaise ${PKG_VERSION}: drive the Customaise extension from a 
   customaise use --tab N                  remember a tab for later commands
   customaise daemon <status|stop>         inspect or stop the resident daemon
   customaise init [-o FILE]               write an agent primer (default AGENTS.md)
-  customaise resources                    documents the server publishes
+  customaise skills                       the handbooks: how to build each kind of script
+  customaise skill <name> [file] [--json | -o FILE]
+                                          read one as markdown, e.g. agentscripts. Its last
+                                          section lists its other files and when to read each:
+                                          customaise skill agentscripts references/cm-devtools.md
+  customaise resources                    documents the server publishes: the same handbooks,
+                                          each whole, and the live script list
   customaise resource <name|uri> [--raw | -o FILE]
                                           read one, e.g. agentscript-conventions; --raw prints its
                                           text as it is, -o writes it to a file
@@ -111,9 +125,12 @@ diagnostics).`;
  * other, or names a tool the server does not register.
  */
 const COMMANDS: ReadonlyArray<{ command: string; description: string; tool?: string; flags?: string[] }> = [
-  { command: 'doctor', description: 'bridge, sign-in, tier, quota, gate; costs no quota', tool: 'get_bridge_status', flags: ['--script ID', '--operation ID'] },
+  { command: 'doctor', description: 'bridge, build, sign-in, tier, quota, gate; costs no quota', tool: 'get_bridge_status', flags: ['--script ID', '--operation ID'] },
   { command: 'tools', description: 'WebMCP tools registered on a tab', tool: 'list_webmcp_tools', flags: ['--tab N'] },
-  { command: 'call <tool>', description: 'invoke a WebMCP tool; may wait for the user to approve', tool: 'call_webmcp_tool', flags: ['--args JSON', '--args-file FILE', '--tab N'] },
+  { command: 'call <tool>', description: 'invoke a WebMCP tool; may wait for the user to approve. --detach does not wait for them: a tool that needs approval answers with a task id at once (collect with `task wait`), any other answers as usual', tool: 'call_webmcp_tool', flags: ['--args JSON', '--args-file FILE', '--tab N', '--detach'] },
+  { command: 'task wait', description: 'the result of a detached call, printed as `call` would have, once the person has decided; answers waiting: true at the timeout', flags: ['--timeout SEC'] },
+  { command: 'task get', description: 'how a detached call stands: working, completed (with its result) or cancelled' },
+  { command: 'task cancel', description: 'stop following a detached call; closes the approval prompt if it is still open' },
   { command: 'scripts list', description: 'installed scripts', tool: 'list_scripts' },
   { command: 'scripts get <id>', description: 'write a script to a local file', tool: 'import_script', flags: ['-o FILE'] },
   { command: 'scripts install FILE', description: 'push a local file into Customaise', tool: 'export_script', flags: ['--id ID'] },
@@ -145,6 +162,8 @@ const COMMANDS: ReadonlyArray<{ command: string; description: string; tool?: str
   { command: 'daemon status', description: 'is the resident daemon running' },
   { command: 'daemon stop', description: 'stop the resident daemon' },
   { command: 'init', description: 'write an agent primer (default AGENTS.md)', flags: ['-o FILE'] },
+  { command: 'skills', description: 'the handbooks, one per kind of script: name, what it is for, and its files' },
+  { command: 'skill', description: 'read a handbook as markdown by name (agentscripts, userscripts, script-decisions, script-remotes); its last section lists its other files and when to read each, read one with `skill <name> <file>`; --json wraps the text, -o FILE writes it to a file', flags: ['--json', '-o FILE'] },
   { command: 'resources', description: 'documents the server publishes, including how to build scripts' },
   { command: 'resource', description: 'read one resource by name or customaise:// uri; --raw prints its text as it is, -o FILE writes it to a file', flags: ['--raw', '-o FILE'] },
   { command: 'schema', description: 'this command tree as JSON' },
@@ -394,6 +413,13 @@ async function main(): Promise<void> {
       fail(EXIT.USAGE, '--timeout takes seconds, 1 to 3600, got "' + flags.timeout + '"');
     }
   }
+  let taskTimeout = 300;
+  if (verb === 'task' && flags.timeout !== undefined) {
+    taskTimeout = Number(flags.timeout);
+    if (!Number.isFinite(taskTimeout) || taskTimeout < 1 || taskTimeout > 3600) {
+      fail(EXIT.USAGE, '--timeout takes seconds, 1 to 3600, got "' + flags.timeout + '"');
+    }
+  }
   let decisionsSets: string[] | undefined;
   if (verb === 'decisions' && sub === 'set') {
     const provider = positional[3];
@@ -539,6 +565,14 @@ async function main(): Promise<void> {
    * and it is cleared on completion so a fast call never prints it.
    */
   const CONSENT_BUDGET_MS = 330_000;
+  // A detached call and what follows it: requests the SDK client cannot make (task-rpc.ts).
+  const taskRpc = createTaskRpc(record);
+  const taskSummary = (task: Record<string, any>) => ({
+    id: String(task.taskId), status: String(task.status),
+    ...(task.statusMessage ? { statusMessage: String(task.statusMessage) } : {}),
+    createdAt: task.createdAt, lastUpdatedAt: task.lastUpdatedAt,
+  });
+
   const callToolWithConsentBudget = async (name: string, args: Record<string, unknown>) => {
     const note = setTimeout(() => {
       writeErr(
@@ -642,6 +676,13 @@ async function main(): Promise<void> {
         extension: attached
           ? 'connected'
           : (r?.structuredContent?.error?.type ?? (s.extensionConnected === false ? 'extension_not_connected' : 'unreachable')),
+        // Which build is answering. Chrome keeps an unpacked extension's old
+        // worker until its card is reloaded, so the folder on disk does not
+        // say (a tester three builds behind, 21 November 2026). Only while
+        // attached: the leader keeps the last status after the extension
+        // goes, and an old build named beside "not connected" misleads.
+        extensionVersion: attached ? known(s.systemStatus?.extensionVersion) : 'unknown',
+        extensionBuildHash: attached ? known(s.systemStatus?.extensionBuildHash) : 'unknown',
         signedIn: known(s.authenticated),
         tier: known(s.tier),
         cap,
@@ -661,7 +702,21 @@ async function main(): Promise<void> {
     }
     case 'tools':   return present(await callTool('list_webmcp_tools', { tabId: tabOf(flags) }));
     case 'call': {
-      if (!sub) fail(EXIT.USAGE, 'customaise call <tool> [--args JSON | --args-file FILE] [--tab N]');
+      if (!sub) fail(EXIT.USAGE, 'customaise call <tool> [--args JSON | --args-file FILE] [--tab N] [--detach]');
+      if (flags.detach) {
+        // Do not hold this command open while a person decides. A tool that
+        // needs their approval answers with a task at once; `task wait`
+        // collects the result. A tool that needs none answers as always.
+        const answer = await taskRpc('tools/call', {
+          name: 'call_webmcp_tool',
+          arguments: { toolName: sub, toolArgs: parseArgs(flags), tabId: tabOf(flags), ...outputFromEnv() },
+        }, CONSENT_BUDGET_MS);
+        if (answer.error) fail(EXIT.ERROR, answer.error.message);
+        if (answer.result.resultType !== 'task') return present(noteConsent(answer.result), true);
+        const task = taskSummary(answer.result);
+        writeErr(`customaise: waiting for the person to approve in the browser, or on their phone with Remote Approvals on. Collect the result with: customaise task wait ${task.id}\n`);
+        return emit({ ok: true, task, next: `customaise task wait ${task.id}` });
+      }
       return present(noteConsent(await callToolWithConsentBudget('call_webmcp_tool', { toolName: sub, toolArgs: parseArgs(flags), tabId: tabOf(flags), ...outputFromEnv() })), true);
     }
     /*
@@ -677,6 +732,50 @@ async function main(): Promise<void> {
      * single definition of every tool") and then enumerated the command
      * surface from the TOOL list. The daemon was serving these the whole time.
      */
+    /**
+     * The handbooks as skills: a short SKILL.md that every job reads, and
+     * reference files read only when it says their case applies. An MCP client
+     * that speaks Skills gets this from its host; a terminal agent gets the
+     * same reading order from these two verbs. `resource` still prints a
+     * handbook whole. Files come through the SDK's SkillsClient, which checks
+     * each against the size and digest the server published for it.
+     */
+    case 'skills':
+    case 'skill': {
+      const skills = new SkillsClient(client);
+      if (!skills.supported) {
+        fail(EXIT.UNAVAILABLE, 'The running Customaise daemon is older than this command line and serves no skills. ' +
+          'Run `customaise daemon stop` and try again; `customaise resource <name>` prints a handbook whole meanwhile.');
+      }
+      const { skills: entries } = await skills.list();
+      const nameOf = (entry: Skill) => String(entry.frontmatter.name);
+      const filesOf = (entry: Skill) => (Array.isArray(entry.resources) ? entry.resources : [])
+        .map((file) => ({ path: file.uri.slice(entry.uri.length - 'SKILL.md'.length), bytes: file.size }));
+      if (verb === 'skills') {
+        return emit({ ok: true, skills: entries.map((entry) => ({
+          name: nameOf(entry), description: entry.frontmatter.description, uri: entry.uri, files: filesOf(entry),
+        })) });
+      }
+      const names = entries.map(nameOf).join(', ');
+      if (!sub) fail(EXIT.USAGE, `customaise skill <name> [file]   one of: ${names}`);
+      const entry = entries.find((candidate) => nameOf(candidate) === sub || candidate.uri === sub);
+      if (!entry) fail(EXIT.USAGE, `No skill ${sub}. There are: ${names}.`);
+      const path = third ?? 'SKILL.md';
+      if (!filesOf(entry).some((file) => file.path === path)) {
+        fail(EXIT.USAGE, `The skill ${nameOf(entry)} has no file ${path}. It has: ${filesOf(entry).map((file) => file.path).join(', ')}.`);
+      }
+      const file = await skills.read(entry, path === 'SKILL.md' ? undefined : path);
+      const text = file.text ?? Buffer.from(file.bytes).toString('utf8');
+      if (flags.out) {
+        const target = abs(flags.out);
+        writeFileSync(target, text);
+        return emit({ ok: true, skill: nameOf(entry), path, uri: file.uri, file: target, bytes: Buffer.byteLength(text) });
+      }
+      if (flags.json) return emit({ ok: true, skill: nameOf(entry), path, uri: file.uri, text });
+      // A handbook is prose: printed as it is, where every other verb prints JSON.
+      writeOut(text.endsWith('\n') ? text : text + '\n');
+      return;
+    }
     case 'resources': return emit({ ok: true, resources: (await client.listResources()).resources });
     case 'resource': {
       if (!sub) fail(EXIT.USAGE, 'customaise resource <name|uri>   e.g. agentscript-conventions');
@@ -794,6 +893,36 @@ async function main(): Promise<void> {
         return present(await callTool('end_remote', { remote: third }));
       }
       fail(EXIT.USAGE, 'customaise remotes [--script ID] | customaise remotes end <id or link>');
+    }
+    /**
+     * A call that was detached while a person decides (`call --detach`). The
+     * daemon keeps it: `wait` polls until it has ended and then prints the
+     * tool's result exactly as `call` would have, exit code and all.
+     */
+    case 'task': {
+      const usage = 'customaise task <get|wait|cancel> <id> [--timeout SEC]';
+      if (!third || !['get', 'wait', 'cancel'].includes(String(sub))) fail(EXIT.USAGE, usage);
+      const ask = async (method: string) => {
+        const answer = await taskRpc(method, { taskId: third });
+        // -32602: no such task. It expired, or the daemon that held it restarted.
+        if (answer.error) fail(answer.error.code === -32602 ? EXIT.REJECTED : EXIT.ERROR, answer.error.message);
+        return answer.result;
+      };
+      if (sub === 'cancel') {
+        await ask('tasks/cancel');
+        return emit({ ok: true, task: taskSummary(await ask('tasks/get')) });
+      }
+      const until = Date.now() + (sub === 'wait' ? taskTimeout * 1000 : 0);
+      for (;;) {
+        const task = await ask('tasks/get');
+        if (task.status === 'completed' && sub === 'wait') return present(noteConsent(task.result), true);
+        if (task.status === 'cancelled' && sub === 'wait') fail(EXIT.ERROR, 'The task was cancelled before the tool ran to its end.');
+        const left = until - Date.now();
+        if (task.status !== 'working' || left <= 0) {
+          return emit({ ok: true, ...(sub === 'wait' ? { waiting: true } : {}), task: taskSummary(task), ...(task.status === 'completed' ? { result: task.result } : {}) });
+        }
+        await new Promise((resolve) => setTimeout(resolve, Math.min(left, Number(task.pollIntervalMs) || 2_000)));
+      }
     }
     case 'inbox': {
       if (sub === undefined) return present(await callTool('list_handovers', {}));

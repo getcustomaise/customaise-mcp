@@ -16,6 +16,17 @@ import { writeSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
+/**
+ * What a write answers once the reader has closed its end. A child's stdout is
+ * a socket pair, not a plain pipe, so "broken pipe" is only the usual answer:
+ * on macOS a write that lands while the other end is being torn down answers
+ * ENOTCONN instead (8 of 400 runs under load, 2 December 2026: the command
+ * crashed with a stack trace where it should have ended quietly), and
+ * ECONNRESET and EPROTOTYPE are the same moment seen at other points of the
+ * teardown. All four mean nobody is left to read.
+ */
+const READER_GONE = new Set(['EPIPE', 'ENOTCONN', 'ECONNRESET', 'EPROTOTYPE']);
+
 function writeAll(fd: number, text: string): void {
   const bytes = Buffer.from(text, 'utf8');
   let offset = 0;
@@ -28,7 +39,7 @@ function writeAll(fd: number, text: string): void {
       // reader a moment.
       if (err?.code === 'EAGAIN') { Atomics.wait(pause, 0, 0, 5); continue; }
       // The reader has gone (`| head`), so nobody is left to read the rest.
-      if (err?.code === 'EPIPE') return;
+      if (READER_GONE.has(err?.code)) return;
       throw err;
     }
   }

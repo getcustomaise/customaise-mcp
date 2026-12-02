@@ -4,11 +4,11 @@ import vm from 'node:vm';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  SCRIPT_REMOTES_CONVENTIONS,
   SCRIPT_REMOTES_EXAMPLE,
+  SCRIPT_REMOTES_HANDBOOK,
   SCRIPT_REMOTES_LIMITS,
-  SCRIPT_REMOTES_REFERENCE,
 } from '../script-remotes-guide.js';
+import { SCRIPT_REMOTES_CONVENTIONS, AGENTSCRIPT_CONVENTIONS } from '../handbooks.js';
 import { SERVER_INSTRUCTIONS } from '../build-server.js';
 import { buildPrimer } from '../cli/primer.js';
 
@@ -241,7 +241,13 @@ it('the example page says when an agent takes a note that was kept, and when it 
 
 it('the guide names both sides of the API, the waiting agent\'s part and what the user needs', () => {
   const guide = SCRIPT_REMOTES_CONVENTIONS;
-  assert.ok(guide.includes(SCRIPT_REMOTES_REFERENCE), 'the standalone guide carries the handbook\'s reference whole');
+  // One text, in one handbook. Until MCP 4.0.0 the AgentScript handbook carried the whole
+  // reference as a chapter too, and agents read it twice (22 November 2026).
+  for (const section of [...SCRIPT_REMOTES_HANDBOOK.body, ...SCRIPT_REMOTES_HANDBOOK.references.flatMap((reference) => reference.sections)]) {
+    assert.ok(guide.includes(section.trim()), 'the guide carries every section of the handbook');
+  }
+  assert.doesNotMatch(AGENTSCRIPT_CONVENTIONS, /CM_remote\.open\(/, 'the AgentScript handbook points to this one and does not repeat it');
+  assert.match(AGENTSCRIPT_CONVENTIONS, /customaise:\/\/script-remotes/);
   assert.ok(guide.includes(SCRIPT_REMOTES_EXAMPLE));
   for (const named of ['CM_remote.open', 'customaise.call(tool, args)', 'customaise.handToAgent(data)', 'customaise.save(value)',
     'customaise.saved', 'customaise.onResumed(handler)', 'customaise.onHandOver(handler)', 'wait_for_handover', 'finish_handover',

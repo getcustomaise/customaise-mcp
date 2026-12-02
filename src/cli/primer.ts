@@ -48,16 +48,21 @@ not in the port.
 
 ### Before you write a script
 
-Customaise has two kinds and they are built differently. Read the one you need
-before writing anything; this is the same text an MCP client gets.
+Customaise has two kinds and they are built differently. Read the handbook for
+the one you need before writing anything; this is the same text an MCP client gets.
 
 \`\`\`sh
-customaise resources                              # what is published
-customaise resource userscript-conventions        # DOM manipulation
-customaise resource agentscript-conventions       # tools for AI agents
-customaise resource script-decisions              # paid typed decisions inside either script type
-customaise resource script-remotes            # Script Remotes: a script's own remote on the user's phone
+customaise skills                      # the handbooks, and the files each one has
+customaise skill userscripts           # DOM manipulation
+customaise skill agentscripts          # tools for AI agents
+customaise skill script-decisions      # paid typed decisions inside either script type
+customaise skill script-remotes        # Script Remotes: a script's own remote on the user's phone
 \`\`\`
+
+Each prints what every job of that kind needs, as markdown. Its last section
+lists the handbook's other files and when to read each; read one when its line
+applies, not before: \`customaise skill agentscripts references/cm-devtools.md\`.
+\`customaise resource agentscript-conventions --raw\` still prints a handbook whole.
 
 Script Decisions uses separate Jev, OpenAI Decisions API or Gemini Decisions API keys saved on /account.
 The user enables their device (from another device if that browser is marked
@@ -93,7 +98,7 @@ remain included. MCP/CLI has no Send or Publish command; use the extension.
 
 A script can make a remote for the user's phone (\`@grant CM_remote\`): a page of
 its own whose buttons run the script's tools in the tab on their computer.
-\`customaise resource script-remotes\` is the guide to building one, with a whole script.
+\`customaise skill script-remotes\` is the guide to building one; its example file is a whole script.
 A tool result that carries a remote's link also has \`__remotes\`: which remote it
 is, whether it hands over to you, and what to do next. Give the user the link,
 then wait for what they send:
@@ -158,8 +163,19 @@ refused the file and the payload says what to change.
 Tools an AgentScript declares as \`prompt\` block on a modal in the user's
 browser for up to five minutes. That is deliberate and you cannot bypass it. A
 script you write yourself cannot grant itself an ungated tool: declaring
-\`allow\` in a script installed through this CLI still behaves as \`prompt\`, and
-the install warns you when that happens.
+\`allow\` in a script installed through this CLI, or adding it to a script the
+user made, still behaves as \`prompt\` until the user decides, and the install
+warns you when that happens.
+
+If your shell will not keep a command running that long, do not wait in it:
+
+\`\`\`sh
+customaise call my_tool --tab 42 --detach    # prints a task id at once when the tool needs approval
+customaise task wait <id>                    # the result, once the person has decided
+\`\`\`
+
+Never call the tool a second time while its task is waiting: the person would be
+asked twice, and approving both runs it twice.
 
 ### Everything else
 

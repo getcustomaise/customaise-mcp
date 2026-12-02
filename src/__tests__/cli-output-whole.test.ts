@@ -58,6 +58,38 @@ describe('CLI output', () => {
     assert.equal(stderr, '');
   });
 
+  // The test above closes a real pipe, and which answer the write then gets
+  // depends on timing: it failed once in about fourteen full runs before the
+  // cause was found (ENOTCONN, 2 December 2026). These give each answer on
+  // purpose, by standing in for the write itself.
+  const writeAnswering = (code: string) => `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const real = fs.writeSync;
+    fs.writeSync = (fd, ...rest) => {
+      if (fd === 1) throw Object.assign(new Error(${JSON.stringify(code)} + ': write'), { code: ${JSON.stringify(code)} });
+      return real(fd, ...rest);
+    };
+    syncBuiltinESMExports();
+    const { writeOut, writeErr } = await import(${JSON.stringify(OUTPUT)});
+    writeOut('never read\\n');
+    writeErr('still running\\n');
+    process.exit(0);`;
+
+  for (const code of ['EPIPE', 'ENOTCONN', 'ECONNRESET', 'EPROTOTYPE']) {
+    it(`a write answered ${code} means the reader has gone: the command ends quietly`, () => {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', writeAnswering(code)], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, 'still running\n');
+    });
+  }
+
+  it('any other failed write is still an error, not swallowed', () => {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', writeAnswering('EIO')], { encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /EIO/);
+  });
+
   it('no CLI source prints any other way', () => {
     for (const file of readdirSync(CLI_SOURCE).filter(name => name.endsWith('.ts') && name !== 'output.ts')) {
       const source = readFileSync(CLI_SOURCE + file, 'utf8');

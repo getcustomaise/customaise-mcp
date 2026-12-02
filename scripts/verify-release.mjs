@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(pkgRoot, 'package.json'), 'utf8'));
@@ -104,12 +105,27 @@ async function verifyStdio(entry, cwd, env, expectedTools) {
     const tools = (await client.listTools()).tools.map((tool) => tool.name).sort();
     assert.deepEqual(tools, expectedTools);
     const resources = (await client.listResources()).resources.map((resource) => resource.uri);
-    for (const uri of ['customaise://conventions', 'customaise://agentscript-conventions', 'customaise://userscript-conventions', 'customaise://script-decisions']) {
+    for (const uri of ['customaise://conventions', 'customaise://agentscript-conventions', 'customaise://userscript-conventions', 'customaise://script-decisions', 'customaise://script-remotes']) {
       assert.ok(resources.includes(uri), `missing resource ${uri}`);
       const read = await client.readResource({ uri });
       assert.ok(read.contents.some((content) => typeof content.text === 'string' && content.text.length > 100), `empty ${uri}`);
     }
-    return { tools: tools.length, resources: resources.length, conventionsRead: 4 };
+    // The same handbooks as skills, from the packaged bytes: every file read
+    // and checked by the SDK's own client against the size and digest listed.
+    const skills = new SkillsClient(client);
+    assert.equal(skills.supported, true, 'the packaged server does not declare Skills over MCP');
+    const { skills: entries } = await skills.list();
+    assert.deepEqual(entries.map((entry) => entry.frontmatter.name), ['agentscripts', 'script-decisions', 'script-remotes', 'userscripts']);
+    let skillFiles = 0;
+    for (const entry of entries) {
+      for (const file of entry.resources) {
+        const read = await skills.read(entry, file.uri === entry.uri ? undefined : file.uri.slice(entry.uri.length - 'SKILL.md'.length));
+        assert.equal(read.verified, true, `unverified skill file ${file.uri}`);
+        skillFiles++;
+      }
+    }
+    assert.ok(client.getServerCapabilities()?.extensions?.['io.modelcontextprotocol/tasks'], 'the packaged server does not declare Tasks');
+    return { tools: tools.length, resources: resources.length, conventionsRead: 5, skills: entries.length, skillFiles };
   } catch (error) {
     throw new Error(`${error.message}\nPackaged server stderr: ${stderr}`, { cause: error });
   } finally {

@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { buildPrimer, PRIMER_BEGIN, PRIMER_END } from '../cli/primer.js';
 import { EXIT } from '../cli/exit-codes.js';
+import { AGENTSCRIPT_CONVENTIONS } from '../handbooks.js';
 
 function findSrcDir(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
@@ -92,9 +93,9 @@ describe('the primer block is safe to write into a file someone else owns', () =
 });
 
 describe('the handbook teaches the provenance rule without dangling', () => {
-  const server = readFileSync(join(SRC, 'server.ts'), 'utf-8');
-  const handbook = server.slice(server.indexOf('agentscript-conventions'),
-                                server.indexOf('agentscript-conventions') + 40000);
+  // The handbook itself (script-guides.ts), as served at customaise://agentscript-conventions
+  // and to the in-browser chat.
+  const handbook = AGENTSCRIPT_CONVENTIONS;
 
   it('states that a script cannot grant itself an ungated tool', () => {
     // An agent that does not know this writes `allow`, watches the call block,
@@ -139,7 +140,7 @@ describe('the CLI is discoverable from the surfaces an agent already sees', () =
     // undersells the one command an agent runs when lost is worse than none.
     const line = cli.split('\n').find((l) => l.includes('customaise doctor '));
     assert.ok(line, 'no doctor line in --help');
-    for (const word of ['sign-in', 'tier', 'quota', 'gate']) {
+    for (const word of ['build', 'sign-in', 'tier', 'quota', 'gate']) {
       assert.ok(line!.includes(word), `--help doctor line omits "${word}": ${line!.trim()}`);
     }
   });

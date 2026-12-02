@@ -1,9 +1,11 @@
 /**
  * Script Remotes (CM_remote): what an agent needs to build one, and what the
  * Learn page shows people. One source for both, so the two cannot drift:
- * `customaise://script-remotes` and the AgentScript handbook read
- * SCRIPT_REMOTES_REFERENCE, and Landing_Page/src/pages/learn/LearnScriptRemotes.tsx
- * imports the snippets, the limits and the example.
+ * `customaise://script-remotes` and the `script-remotes` skill are made from
+ * SCRIPT_REMOTES_HANDBOOK (handbooks.ts), and
+ * Landing_Page/src/pages/learn/LearnScriptRemotes.tsx imports the snippets, the
+ * limits and the example. Keep this file free of runtime imports: the Landing
+ * page's build reads it directly and does not resolve `./x.js` to TypeScript.
  *
  * Every number here is a constant in the code that enforces it
  * (extension/src/background/services/remote-view-service.js,
@@ -21,6 +23,8 @@
  * `open` made a new page with a new link and 24 hours to live, and the owner
  * held the release for it (ARD, "Pages that last and can be changed").
  */
+
+import type { Handbook } from './handbook.js';
 
 /** What each limit is, for the guide's table and the Learn page's. */
 export const SCRIPT_REMOTES_LIMITS: ReadonlyArray<readonly [string, string]> = [
@@ -251,28 +255,35 @@ document.modelContext.registerTool({
 });`;
 
 /**
- * The reference. The AgentScript handbook embeds it whole, so an agent that
- * read only the handbook can build a script with a remote.
+ * The reference, a section at a time. SCRIPT_REMOTES_HANDBOOK, at the end of
+ * this file, says which sections every remote needs (the skill's SKILL.md)
+ * and which are read when their case comes up (its reference files). Until
+ * MCP 4.0.0 the AgentScript handbook embedded all of it as a chapter, and both
+ * fresh agents of 22 November 2026 read it twice.
  */
-export const SCRIPT_REMOTES_REFERENCE = `## Script Remotes (CM_remote): a remote for your script, on the user's other device
+const SCRIPT_REMOTES_SECTIONS = {
+  overview: `## Script Remotes (CM_remote): a remote for your script, on the user's other device
 
 An AgentScript can make a remote: a page of its own that the user opens on their phone, or any device signed in to Customaise, whose buttons run your tools in the tab on their computer. Use it when the user needs to see and choose (a shopping list with photos, a form to review, a queue to go through one by one) and you would otherwise return text for them to read and answer by typing. Do not use it for an answer that fits in chat, or for something the user does at the computer the script runs on: return the result, or add the control to the site's own page.
 
 The feature is called Script Remotes, and one of them is a remote. Say "remote" to the user, never "page" or "website": it is a remote control for their tab, not a site. In this chapter "the page" is the HTML document you write for a remote. Only an AgentScript can make one (AgentScripts only): a remote works by calling the script's own WebMCP tools, so the tools come first: build and test them as you would for any AgentScript, then add the remote.
+`,
 
-### What the user needs
+  userNeeds: `### What the user needs
 
 - Power User, and Remote HITL Approvals turned on (their account page, at the top of Your Devices). Check before you build: \`get_bridge_status\` (command line: \`customaise doctor\`) gives \`tier\` and \`remoteApprovals\`, and costs nothing. Without them \`CM_remote.open\` fails with \`power_user_required\` or \`remote_approvals_off\`; pass its message on.
 - To be signed in to customaise.com with the same account on the device where they open the link. \`open\` does not check this: the link is made, and the page itself asks them to sign in if they are not.
 - The browser the script runs in running, on a computer that is awake, with the script's site open in a tab. When that browser stops answering, the page says so above your content, and a tap made meanwhile runs when the browser is back, if that is within 10 minutes. When no tab of the site is open there, the page says that and offers "Open it", which opens the site in that browser.
+`,
 
-### A remote is a lasting part of your script
+  lasting: `### A remote is a lasting part of your script
 
 A remote is not a message you send once. It is a named part of the script, as a tool is: it has one link for its whole life, and the script changes it in place. \`CM_remote.open\` makes the remote of a name the first time and changes that same remote every time after. The user keeps the link and the tab they have; a remote they have open is replaced by its new version within about ten seconds. Change the script, reload the tab, call \`open\` again: same link, new version.
 
 So never treat a link as used up, and never make a new remote to show a change. One remote per job the user does (a list to choose from, a basket to review), each with its own \`name\`.
+`,
 
-### Making a remote (in the script)
+  making: `### Making a remote (in the script)
 
 \`\`\`javascript
 ${SCRIPT_REMOTES_OPEN}
@@ -301,7 +312,16 @@ Give the user \`url\` whole, including everything after \`#\`: that part is the 
 
 **Where a call runs.** A remote belongs to the script, the browser and the site (the origin: \`https://www.example.com\` and \`https://example.com\` are different origins), not to the tab that opened it. A call runs in a tab of that site where the script has registered the tool: the tab that last opened the remote if it can, else the one used most recently. With no such tab the call rejects with \`tab_closed\`, and Customaise offers the user "Open it" above your page: that opens, in the background, the address the remote was last opened from. A script that runs on two sites has a remote of the same name on each.
 
-### Inside the page: \`window.customaise\`
+**When a tool takes its tab to another page** (opens an article, goes to the basket), the page that ran the tool is gone, and so are the script's tools until it starts again on the new page. Three things follow:
+
+- The tool returns before it navigates: \`setTimeout(() => location.assign(url), 250); return { ok: true };\`. A tool that navigates first never answers, because the page that would have answered is gone: the user's tap rejects with \`tool_failed\` as soon as the page changes, with the message "The page changed while <tool> was running, so its result never came back." (Before extension 1.7.0 it waited five minutes for that.) The tool may have done its work all the same, so a page that sees this should ask a tool that only reads before it offers the action again.
+- The new address is one the script's \`@match\` covers. On any other, the script does not run and the remote has no tab to call.
+- A call that arrives before the script has started on the new page rejects at once with \`tab_closed\` (or runs in another tab of the site, if one has the script running). So after a call that moved the tab, keep the page's buttons off and ask a tool that only reads, once a second or so while it rejects with \`tab_closed\`, until it answers. Only then is the tab ready for the next tap.
+
+The script starts afresh on the new page, so what must outlast the move goes in \`GM_setValue\`, never in a variable.
+`,
+
+  insideThePage: `### Inside the page: \`window.customaise\`
 
 \`\`\`javascript
 ${SCRIPT_REMOTES_PAGE}
@@ -324,7 +344,7 @@ ${SCRIPT_REMOTES_PAGE}
 | \`page_gone\` | The script is turned off or removed. |
 | \`remote_approvals_off\` | The user turned Remote HITL Approvals off on their account. The page is still there and acts on nothing until they turn it on; Customaise says so above your page. |
 | \`expired\` | The page was ended, or went 30 days without use. |
-| \`tool_failed\` | The tool threw an error, or did not answer. |
+| \`tool_failed\` | The tool threw an error or did not answer, or its page changed or its tab was closed while it ran: \`message\` says which. |
 | \`tool_not_allowed\` | The tool is not in the \`tools\` the page was opened with. |
 | \`invalid_arguments\` | \`args\` is not one plain object, or is over 48 KB. It is not a check against \`inputSchema\`. |
 | \`result_too_large\` | The tool returned more than 256 KB. |
@@ -334,8 +354,9 @@ ${SCRIPT_REMOTES_PAGE}
 | \`hand_over_too_large\`, \`hand_over_limit\` | The data is over 48 KB, or the page has handed over 10 times in the last minute. |
 
 A failure your tool returns as a value (\`return { ok: false, error: 'out_of_stock' }\`) is not one of these: the promise resolves with it, so the page reads the result. Write the page's own words for the user for each code your page can meet and each failure your tools return, with one general sentence for the rest. Never show an error's \`message\`, or a \`message\` field in a tool's result, on the page: those are written for an agent.
+`,
 
-### What the page cannot do
+  pageCannot: `### What the page cannot do
 
 The page runs in a frame with \`sandbox="allow-scripts"\` and this rule: \`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://<each host you declared>\`. So:
 
@@ -343,9 +364,10 @@ The page runs in a frame with \`sandbox="allow-scripts"\` and this rule: \`defau
 - **Does not:** \`eval\` and \`new Function\`; anything loaded or sent by address (\`fetch\`, forms that submit, links that navigate, \`<link>\`, \`@import\`, fonts and libraries from a CDN); \`localStorage\`, \`sessionStorage\` and cookies, which throw.
 - **Pictures** load from \`data:\` addresses, or by \`https://\` address from up to 16 hosts the script declares with \`// @connect\`.
 
-Everything the page needs from the site goes through \`customaise.call\`. The script sends the page nothing while it is open, short of changing it: to show a new layout, open it again; for progress, the page asks. For work longer than a few seconds, let one tool start it and return at once, and let the page ask a status tool every few seconds; a page can make 30 calls a minute.
+Everything the page needs from the site goes through \`customaise.call\`. The script sends the page nothing while it is open, short of changing it: to show a new layout, open it again; for progress, the page asks. For work longer than a few seconds, let one tool start it and return at once, and let the page ask a status tool every few seconds; a page can make 30 calls a minute. Each ask is a call and goes through the approval gate like any other, so poll only a tool the user has set to always allow (Writing the page, "Count the approvals"): otherwise the approval sheet opens on every ask.
+`,
 
-### What Customaise shows around your page
+  aroundYourPage: `## What Customaise shows around your page
 
 Above your page, in Customaise's own interface, the user sees Customaise's mark and name, the script's name, one status line (at rest it names the site the page acts on and the browser it acts in), and Customaise's own menu. The mark turns while a call is running. Do not repeat the script's name in your page; give the page a heading that says what it is for.
 
@@ -356,22 +378,26 @@ Above your page, in Customaise's own interface, the user sees Customaise's mark 
 - **The bar lies over the top of your page and moves with it.** It slides off as the user scrolls down and back the moment they scroll up, so your page has the whole screen while they read. Customaise keeps the bar's height clear at the top of your page for you (padding on \`html\`, also given as the CSS variable \`--customaise-bar\`), and your page is never resized while they scroll. So do not pin anything to the top of the page (\`position: fixed\` or \`sticky\` with \`top: 0\`): it would sit under the bar. Pin actions to the bottom instead, which never moves.
 - **The menu is the same on every remote**, under the heading "Built into Customaise". "Open (the site)" opens the page's site in the browser the remote acts in, if no tab of it is open there. "End remote" asks once and then ends it. With \`handOver\`, "Hand to your agent" is there too: one tap hands their agent what your page last saved, and they may add a note, which they seldom will. It is the way out when a page has no working button of its own, so that no remote is a dead end. It is not a substitute for your own buttons: it cannot see what the user has chosen on the page, only what the page saved, so call \`customaise.save\` on every change.
 - When the user ends the page, its link stops working and every later call rejects with \`expired\`.
+`,
 
-### Writing the page
+  writingThePage: `### Writing the page
 
 - **A phone first.** A viewport meta tag, a system font, one column, buttons at least 44 px tall.
 - **Answer every tap at once.** Change the page the moment a button is pressed ("Sent", a spinner) and fill in the result when it comes. A call usually answers in about a second and takes longer when the browser was idle.
 - **One call per tap.** Turn a button off while its call runs. A second tap is a second call.
-- **Mind the quotes when the page is a template literal**, as in the example below: a backtick, \`\${\` or a backslash escape inside the page ends or changes the string. Keep them out of the page, or build that part of the text another way.
+- **Count the approvals.** Every call from a remote goes through the approval gate, as an agent's call does, and nothing is remembered from one call to the next. A tool you declared \`prompt\` asks the user to approve each call, on the phone, until they set that tool to always allow in the extension; your own \`allow\` in a script you wrote is asked about in the same way until they decide. The one exception is a browser where the user has turned on Full access for agents: there a \`prompt\` tool runs without asking, for a remote's call as for yours. So a page that calls a tool as it loads, or polls one, asks each time. Keep such calls few, give what only reads a tool of its own, and tell the user which tools to set to always allow for a remote they will tap often.
+- **Mind the quotes when the page is a template literal**, as in this handbook's complete script: a backtick, \`\${\` or a backslash escape inside the page ends or changes the string. Keep them out of the page, or build that part of the text another way.
 - **Keep the user's choices.** \`customaise.save\` on every change, and start from \`customaise.saved\`. What you saved is also what a hand-over from Customaise's menu carries.
 - **Set \`customaise.onResumed\`** when any tool the page calls can take more than a few seconds.
 - **Your own words for each failure**, by \`code\`.
+`,
 
-### Which button does what
+  whichButton: `### Which button does what
 
 A fixed action (fill the basket with these choices) should call the tool straight from the page: it runs at once with no agent involved. Use \`handToAgent\` when what happens next needs your judgement (choose a substitute, rewrite a draft, decide whether to go on). Do not send the same action both ways: a button that hands over should not repeat what another button already did.
+`,
 
-### Waiting for a hand-over (you, the agent)
+  handover: `## Waiting for a hand-over (you, the agent)
 
 When a tool returns the link of a remote that hands over, give the user the link and then wait:
 
@@ -410,8 +436,9 @@ Then call \`finish_handover\` with the item's \`id\` (command line: \`customaise
 If you were doing something else when the user tapped, your next tool result from Customaise carries a notice: \`customaiseInbox: { "waiting": 1, "see": "wait_for_handover (command line: customaise inbox wait)" }\` in its structured content and a line of text after the result; the command line prints it as \`inbox\` beside \`data\`. The notice is not the item, and it is shown to every agent using this browser: wait for it as above when it is from a remote you sent, and leave it when it is not.
 
 Your wait only works while you are running. If your turn ends, or your machine sleeps, the item is kept (24 hours) and you get it the next time you ask; the page tells the user "Kept for your agent". Tell the user when you have it and what you did with it: their remote is told that you took it and that you finished or could not, never what you did. A remote that was locked or behind another tab when that happened catches up the moment it is shown again. Customaise adds what to do with the link, and how to wait, to the result (\`__remotes\`). Say what is specific to your script (what a hand-over's data holds and which tool to call with it, down to the shape of the arguments) in the description of the tool that returns the link and again in its result (a field such as \`how_to_use\`), so an agent that has not read this handbook knows what to do at the moment it has the link. Write that description as one string literal, as every tool's must be (Format Requirements in the AgentScript handbook), and repeat the text for the result instead of joining the description from a shared variable.
+`,
 
-### Showing your answer on the remote
+  showingYourAnswer: `### Showing your answer on the remote
 
 A script sends an open remote nothing, and \`finish_handover\` tells the remote only that you finished. When the user asked you for something they should read where they tapped (an explanation, a rewritten draft, a choice you made), give the script somewhere to keep it:
 
@@ -428,16 +455,18 @@ customaise.onHandOver(async (note) => {
 \`\`\`
 
 Say in the description of the tool that returns the link that this is the order (keep the answer, then finish), so an agent that did not write the script does it too.
+`,
 
-### Limits
+  limits: `## Limits
 
 | What | Limit |
 |------|-------|
 ${SCRIPT_REMOTES_LIMITS.map(([what, limit]) => `| ${what} | ${limit} |`).join('\n')}
 
 A KB is 1,024, and every limit is the most allowed: a value of exactly that size passes. The page is measured as the UTF-8 bytes of \`html\` (at most 524,288). Everything else is measured on its JSON text: a result (262,144) and a hand-over (49,152) in UTF-8 bytes, a call's arguments (49,152) and a saved value (65,536) in characters. A page's 30 days start again with each use. The 20 pages are those alive at once in one browser, whatever script made them; ending one frees its place. The 60 are every live remote of the account, whichever browser made it. The account's 90 calls a minute and 3,000 a day count the calls of all its remotes together, each over a minute or a day from the first of them. The 60 changes are counted over an hour from the first of them.
+`,
 
-### Errors from \`CM_remote.open\`
+  errors: `## Errors from \`CM_remote.open\`
 
 They carry a \`code\` and a \`message\` you can show the user as it is. When \`open\` fails, return the content another way (as text) with the reason.
 
@@ -457,8 +486,9 @@ They carry a \`code\` and a \`message\` you can show the user as it is. When \`o
 | \`connection_uncertain\` | The remote could not be opened just now. Try again in a few minutes. |
 
 \`list\` and \`close\` fail with the same codes where they apply.
+`,
 
-### Changing a remote the user already has
+  changing: `### Changing a remote the user already has
 
 1. Change the script and install it again under its id (\`export_script\` with \`scriptId\`; \`customaise scripts install FILE --id ID\`).
 2. Reload the tab the script runs in (\`reload_tab\`; \`customaise tab reload N\`): a script starts when its page loads.
@@ -466,37 +496,38 @@ They carry a \`code\` and a \`message\` you can show the user as it is. When \`o
 4. Tell the user the remote has changed. They do not need the link again: the one they have open updates by itself.
 
 If the change gave a remote a new \`name\`, or took a remote out of the script, the old one is still live under its old link: end it with \`end_remote\` (\`list_remotes\` shows what the script has), and give the user the new link.
+`,
 
-### Checking it before the user does
+  checking: `### Checking it before the user does
 
-1. Call each tool the page uses, as for any AgentScript (\`call_webmcp_tool\`; command line: \`customaise call <tool> --tab N --args '{"note":"hello"}'\`), or \`--args-file FILE\` when the arguments are long text). A page cannot fix a tool that does not work.
+1. Call each tool the page uses, as for any AgentScript (\`call_webmcp_tool\`; command line: \`customaise call <tool> --tab N --args '{"note":"hello"}'\`, or \`--args-file FILE\` when the arguments are long text). A page cannot fix a tool that does not work.
 2. Call the tool that opens the page, then open its \`url\` in a tab of the same browser (\`open_tab\`; \`customaise tab open "<url>"\`), **bring that tab to the front** (\`focus_tab\`; \`customaise tab focus N\`), and look at it (\`take_screenshot\`; \`customaise shot --tab N -o page.png\`). A new tab opens behind the others, and a remote that is not shown asks the browser nothing, to spare a phone whose screen is off: in the background it draws your page and answers no call until it is in front. It shows the page when that browser is signed in to customaise.com with the user's account. If it shows a sign-in page, stop: signing in is the user's.
 3. You cannot tap the remote's buttons from here. What you can see is what the page does as it loads, so a page that makes its first call as it loads (reading what it is about to show) proves the whole path; for the rest, call the same tools yourself with the arguments the buttons would send.
 4. Give the user the link. If the page hands over, start waiting before you tell them to tap.
 
 **When the bar says the browser is not answering** ("Waiting for …. Is it on, with the tab open?", after about 8 seconds), check in this order: the remote's own tab is in front; \`get_bridge_status\` (\`customaise doctor\`) says the extension is connected; a tab of the script's site is open with the script's tools in it (\`list_webmcp_tools\`; \`customaise tools --tab N\`). A call usually answers in about a second, and within a minute when the browser had been idle and no agent's helper was connected.
+`,
 
-### What it does not do
+  doesNot: `### What it does not do
 
 - It does not notify the phone. You send the link in chat.
 - It does not share a remote with another person: a link works only for the account that made it.
 - It does not send a message to an open remote, short of changing it.
-- It has no files or uploads.`;
+- It has no files or uploads.`,
+} as const;
 
-/** `customaise://script-remotes`: the reference, then a whole script to start from. */
-export const SCRIPT_REMOTES_CONVENTIONS = `# Script Remotes for Customaise
+const SCRIPT_REMOTES_INTRO = `# Script Remotes for Customaise
 
 A script with a remote is one script in two places: its tools stay in the signed-in tab on the user's computer, and its remote opens on the user's phone, where each tap runs one of those tools.
 
-This guide is the reference chapter and then a complete script. The AgentScript handbook, \`customaise://agentscript-conventions\`, carries the same chapter: both are made from one source, so you need to read it only once. Read the rest of that handbook for how an AgentScript is written and installed; a script with a remote is an AgentScript with one more grant.
+Read the AgentScript handbook first (this server's \`agentscripts\` skill, or \`customaise://agentscript-conventions\`) for how an AgentScript is written and installed: a script with a remote is an AgentScript with one more grant. This handbook is the reference for the remote itself, and it has a complete script to start from.
+`;
 
-${SCRIPT_REMOTES_REFERENCE}
-
-## A complete script
+const SCRIPT_REMOTES_COMPLETE_SCRIPT = `## A complete script
 
 It runs on example.com and needs no key. Its three tools are declared \`prompt\`, as tools in a script an agent writes are, so the user is asked on the page itself before each one runs. "Write my note on the tab" calls its tool straight from the page; "Ask my agent to improve it" hands the note to the agent that is waiting, which rewrites it and then calls the same tool.
 
-It has one page, so it gives it no name. Save it as \`remote-userscript-example.agent.js\` and install it (\`export_script\`; command line: \`customaise scripts install remote-userscript-example.agent.js\`, and with \`--id <script id>\` to update it later). Open https://example.com, or reload the tab if it was already open (\`reload_tab\`; \`customaise tab reload N\`): a script starts when its page loads. Check that its three tools are listed (\`list_webmcp_tools\`; \`customaise tools --tab N\`), then call \`rpx_open\`.
+It has one page, so it gives it no name. Save it as \`script-remote-example.agent.js\` and install it (\`export_script\`; command line: \`customaise scripts install script-remote-example.agent.js\`, and with \`--id <script id>\` to update it later). Open https://example.com, or reload the tab if it was already open (\`reload_tab\`; \`customaise tab reload N\`): a script starts when its page loads. Check that its three tools are listed (\`list_webmcp_tools\`; \`customaise tools --tab N\`), then call \`rpx_open\`.
 
 \`\`\`javascript
 ${SCRIPT_REMOTES_EXAMPLE}
@@ -504,3 +535,50 @@ ${SCRIPT_REMOTES_EXAMPLE}
 
 The user guide is at https://customaise.com/learn/script-remotes.
 `;
+
+/** Script Remotes: `customaise://script-remotes` and the `script-remotes` skill. */
+export const SCRIPT_REMOTES_HANDBOOK: Handbook = {
+  name: 'script-remotes',
+  description: 'Give a Customaise AgentScript a remote (@grant CM_remote): a page of the script\'s own that the user opens on their phone, whose buttons run the script\'s tools in the tab on their computer, and that can hand data back to you. It builds on the agentscripts skill: read that one first. Use when the user should see and choose something away from the computer, before building or changing a remote, and when a tool returns a remote\'s link. Needs Power User.',
+  resource: {
+    name: 'script-remotes',
+    uri: 'customaise://script-remotes',
+    description: 'Script Remotes: an AgentScript makes a remote, a page of its own that the user opens on their phone, whose buttons run the script\'s tools in the tab on their computer. Read it when the user needs to see and choose something away from the computer. The CM_remote API, window.customaise inside the remote, handing data to the user\'s agent, the tools you use (wait_for_handover, finish_handover, list_remotes, end_remote), limits, errors and a complete working script.',
+  },
+  body: [
+    SCRIPT_REMOTES_INTRO,
+    SCRIPT_REMOTES_SECTIONS.overview,
+    SCRIPT_REMOTES_SECTIONS.userNeeds,
+    SCRIPT_REMOTES_SECTIONS.lasting,
+    SCRIPT_REMOTES_SECTIONS.making,
+    SCRIPT_REMOTES_SECTIONS.insideThePage,
+    SCRIPT_REMOTES_SECTIONS.pageCannot,
+    SCRIPT_REMOTES_SECTIONS.writingThePage,
+    SCRIPT_REMOTES_SECTIONS.whichButton,
+    SCRIPT_REMOTES_SECTIONS.changing,
+    SCRIPT_REMOTES_SECTIONS.checking,
+    SCRIPT_REMOTES_SECTIONS.doesNot,
+  ],
+  references: [
+    {
+      path: 'references/handover.md',
+      when: 'The remote hands data to you (handOver, customaise.handToAgent): how to wait for it, what arrives, how to finish it and how to show your answer on the remote.',
+      sections: [SCRIPT_REMOTES_SECTIONS.handover, SCRIPT_REMOTES_SECTIONS.showingYourAnswer],
+    },
+    {
+      path: 'references/around-your-page.md',
+      when: 'Before designing the page: what Customaise itself shows above and over it (its bar and menu, the approval sheet, its status lines), so the page does not repeat it.',
+      sections: [SCRIPT_REMOTES_SECTIONS.aroundYourPage],
+    },
+    {
+      path: 'references/limits-and-errors.md',
+      when: 'A number matters (size, how many remotes, calls a minute, how long one lasts) or CM_remote.open failed: the limits and every error code.',
+      sections: [SCRIPT_REMOTES_SECTIONS.limits, SCRIPT_REMOTES_SECTIONS.errors],
+    },
+    {
+      path: 'references/example.md',
+      when: 'Before writing your first remote: a complete script with a remote, ready to install and try on example.com.',
+      sections: [SCRIPT_REMOTES_COMPLETE_SCRIPT],
+    },
+  ],
+};

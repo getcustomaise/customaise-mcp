@@ -2,11 +2,11 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {
-  SCRIPT_DECISIONS_CONVENTIONS,
   SCRIPT_DECISIONS_AGENT_EXAMPLE,
   SCRIPT_DECISIONS_EXAMPLE,
   SCRIPT_DECISIONS_QUESTIONS,
 } from '../script-decisions-guide.js';
+import { SCRIPT_DECISIONS_CONVENTIONS } from '../handbooks.js';
 import { SERVER_INSTRUCTIONS } from '../build-server.js';
 import { buildPrimer } from '../cli/primer.js';
 

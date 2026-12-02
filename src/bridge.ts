@@ -134,6 +134,13 @@ export interface SystemStatusSnapshot {
    * from an extension built before the agent inbox existed.
    */
   inboxWaiting?: number;
+  /**
+   * The extension's manifest version and build hash, for `doctor`. Chrome
+   * keeps an unpacked extension's old worker until its card is reloaded, so
+   * these say which build is answering. Absent from an extension before 1.7.0.
+   */
+  extensionVersion?: string | null;
+  extensionBuildHash?: string | null;
 }
 
 export interface Bridge {

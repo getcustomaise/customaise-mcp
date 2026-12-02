@@ -2,7 +2,7 @@
 
 MCP server and CLI that connect AI coding agents to the [Customaise](https://customaise.com) Chrome extension. Manage UserScripts, build AgentScripts, call WebMCP tools inside the user's signed-in browser session, select DOM elements visually, and drive tabs. Drive it over stdio from an IDE, or as a `customaise` command from a shell.
 
-**26 tools, 6 resources plus a script resource template, WebSocket bridge** between your agent and a real Chrome session, whichever door it arrives through.
+**26 tools, 6 resources plus a script resource template, 4 skills, WebSocket bridge** between your agent and a real Chrome session, whichever door it arrives through.
 
 Two ways in. `customaise-mcp` is the MCP server an IDE spawns over stdio.
 `customaise` is a CLI for agents that have a shell instead, driving the same
@@ -169,7 +169,7 @@ Six resources and one script resource template that connected agents can read vi
 | `customaise://scripts` | Live JSON list of every script the extension manages (ID, name, enabled state, match patterns, shared flag) |
 | `customaise://scripts/{scriptId}` | Full source and metadata for a specific script |
 | `customaise://conventions` | Points at the right handbook for the script type you're working on |
-| `customaise://userscript-conventions` | Full UserScript reference: file structure, IIFE pattern, `GM_*` APIs, symbol-level editing, `@match` and `@namespace` rules |
+| `customaise://userscript-conventions` | Full UserScript reference: file structure, IIFE pattern, `GM_*` APIs, `@match` and `@namespace` rules |
 | `customaise://agentscript-conventions` | Full AgentScript reference: the `// ==AgentScript==` block, `// @webmcp <tool> <permission>` declarations, `document.modelContext.registerTool()`, consent model |
 | `customaise://script-decisions` | Shared UserScript/AgentScript guide: the question format, the CM_decisions API, the three providers compared, working example, device/provider setup, billing and failure handling |
 | `customaise://script-remotes` | Script Remotes guide: an AgentScript whose own remote opens on the user's phone. The `CM_remote` API, `window.customaise` inside the remote, handing data to the agent, limits, errors and a complete working script |
@@ -232,7 +232,28 @@ not, why. Without the grant the person chooses the provider again after the
 edit. Both tools need extension 1.4.0 or later; an older extension answers
 `extension_outdated`.
 
-## Updating to MCP/CLI 3.6.0 and extension 1.6.0
+## Skills (4)
+
+The four handbooks are also served as skills, for clients that speak Skills over MCP (the `io.modelcontextprotocol/skills` extension: Claude Code from 2.1.331 and VS Code from 1.147 at the time of writing). The client shows its model each skill's name and description, loads the skill when the job calls for it, and reads one of its reference files only when the skill says that file's case applies. In Claude Code a skill is `/<server>:<skill>`, for example `/customaise:agentscripts`.
+
+| Skill | What it covers | Read only when needed |
+|-------|----------------|-----------------------|
+| `agentscripts` | Writing, installing and debugging an AgentScript | `CM_promptAI`, `CM_devtools`, sharing |
+| `userscripts` | Writing, installing and debugging a UserScript | `CM_promptAI`, `CM_devtools`, imported libraries, sharing |
+| `script-decisions` | `CM_decisions` in either kind of script | the three providers compared, agents choosing providers, a complete UserScript and AgentScript, every error code |
+| `script-remotes` | A remote for an AgentScript, with `CM_remote` | waiting for a hand-over, what Customaise shows around a remote, limits and error codes, a complete script |
+
+Each skill is its `customaise://` resource, a section at a time: a client without skills reads the resource whole and misses nothing. A terminal agent reads the same way:
+
+```sh
+customaise skills                                        # each skill, what it is for, and its files
+customaise skill agentscripts                            # what every AgentScript job needs, as markdown
+customaise skill agentscripts references/cm-devtools.md  # one of its other files, when its case comes up
+```
+
+A client keeps a person's approval of a skill for exactly the files it has. A release that changes a handbook's text asks them again, and the changelog says which skills changed.
+
+## Updating to MCP/CLI 4.0.0 and extension 1.7.0
 
 The CLI and Desktop bundle ship the same tested runtime dependencies. Runtime
 dependencies are bundled in the npm tarball so fresh installs retain those
@@ -248,6 +269,12 @@ with the agent inbox and the two remote tools; the other tools and their approva
 from 3.2.9. There is no 3.5.0: its release candidates became 3.6.0. 3.6.1
 changes no tool or protocol: `npx -y @customaise/mcp` starts the server again,
 and `customaise doctor` no longer calls a connected extension unreachable.
+
+4.0.0 keeps every tool, resource and command of 3.6.1. It adds the four skills
+above, answers a call that is waiting for a person's approval with a task for
+clients that support MCP Tasks (see "What MCP clients see"), and shortens the
+server instructions so that Claude Code no longer cuts them off. The AgentScript
+handbook no longer repeats the Script Remotes guide: it points to it.
 
 Extension 1.6.0 adds Script Remotes. An AgentScript with
 `@grant CM_remote` opens a page it wrote on the user's phone, and that remote
@@ -357,6 +384,7 @@ If the user has Power User and has enabled Remote HITL Approvals on their Custom
 
 - A prompt-gated `call_webmcp_tool` response may take up to 5 minutes. Surface a pending state to the end user rather than timing out aggressively.
 - While it waits, the server sends `notifications/progress` on any request that carried a `progressToken`, one per extension of the consent budget. A client that resets its request timeout on progress (the MCP SDK does, so does Claude Code) waits with the user. Claude Desktop and Cursor cap a tool call at a fixed 60 seconds at the time of writing and will report the call failed while the user can still approve it; the tool description tells the agent not to blindly re-issue a call with side effects when that happens.
+- A client that declares the MCP Tasks extension (`io.modelcontextprotocol/tasks`, protocol 2026-07-28: Claude Code from 2.1.304 at the time of writing) is answered differently. The moment the tool is waiting for the person, `call_webmcp_tool` answers with a task; the client polls `tasks/get` and receives the tool's result once they have decided. Claude Code gives the agent its turn back meanwhile, with no time limit on the wait. The approval itself does not move: it is still made in the browser or on the phone, never in the client. `tasks/cancel` closes the approval prompt. A tool that needs no approval answers at once as before, and a client that does not declare the extension is never sent a task.
 - If the user denies, `call_webmcp_tool` returns an error. The MCP server does not retry.
 - Tool-call arguments transit HTTPS in plaintext to our backend and land **KMS-encrypted at rest** in Firestore. Metadata (toolName, scriptName, origin) stays plaintext. See the Customaise [Privacy Policy](https://customaise.com/privacy).
 
@@ -605,6 +633,10 @@ customaise tab reload 42
 customaise use --tab 42                      # remember it for later commands
 customaise tools                             # WebMCP tools on that tab
 customaise call my_tool --args '{"q":"hi"}'
+customaise call my_tool --detach             # do not wait for an approval: prints a task id at once if the tool needs one
+customaise task wait TASK_ID                 # the result of a detached call, once the person has decided
+customaise task get TASK_ID                  # how it stands; `customaise task cancel TASK_ID` closes the approval prompt
+customaise skills                            # the handbooks; `customaise skill agentscripts` prints one as markdown
 customaise context page                      # DOM snapshot
 customaise shot -o ./page.png
 customaise tab list                          # every short verb has a noun-verb form: tab list|shot|use

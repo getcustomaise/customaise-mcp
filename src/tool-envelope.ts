@@ -7,6 +7,19 @@
  *   1. Machine-readable errors.
  *   2. Client identity on 2026-07-28 connections.
  *   3. Abort propagation, so an abandoned call closes its consent modal.
+ *   4. Tasks: a call that is waiting on a person answers with a task, for a
+ *      client that declared the Tasks extension on that request (tasks.ts).
+ *
+ * ── Who may stop a call that became a task ───────────────────────────
+ *
+ * A call's dispatch is stopped by the request's own abort signal: the caller
+ * went away, so its consent modal closes. Once the call has answered with a
+ * task that request is over, and its signal says nothing about whether
+ * anyone still wants the work. So a call that MAY become a task runs under an
+ * abort controller of its own, which follows the request's signal only until
+ * the task exists. After that only `tasks/cancel` (or the task's expiry)
+ * stops it. Wired the simple way, every task would have died the moment it
+ * was returned.
  *
  * ── Where abort propagation reaches ──────────────────────────────────
  *
@@ -66,6 +79,7 @@ import {
   ERROR_CODE_INTEGRITY_VIOLATION,
 } from './cap-state.js';
 import { withRequestContext } from './request-context.js';
+import { requestDeclaresTasks, WAITING_ON_PERSON, type TaskStore } from './tasks.js';
 
 /** Stable discriminators. Callers branch on these, never on the number. */
 export const ERROR_TYPES = {
@@ -133,6 +147,12 @@ export function installToolEnvelope(
   opts: {
     onClientInfo?: (info: unknown) => void;
     /**
+     * Where a call that is waiting on a person is kept as a task. One per
+     * process (createServerFactory makes it, never the factory it returns).
+     * Without it no call ever becomes a task.
+     */
+    tasks?: TaskStore;
+    /**
      * How many hand-overs from a script's page are waiting for an agent, as
      * the extension last reported it (it rides on every answer). While it is
      * above zero every successful result says so, which is how an agent that
@@ -173,15 +193,52 @@ export function installToolEnvelope(
             } catch { /* same */ }
           }
         : undefined;
+      // Tasks: only a request that declared the extension may be answered
+      // with one, and only once the extension says it is waiting on a person.
+      const tasks = opts.tasks !== undefined && requestDeclaresTasks(ctx) ? opts.tasks : undefined;
+      const requestSignal: AbortSignal | undefined = ctx?.mcpReq?.signal;
+      // See "Who may stop a call that became a task" above.
+      const own = tasks ? new AbortController() : undefined;
+      const followRequest = () => own?.abort(requestSignal?.reason);
+      if (own && requestSignal) {
+        if (requestSignal.aborted) followRequest();
+        else requestSignal.addEventListener('abort', followRequest, { once: true });
+      }
+      let isTask = false;
+      let waitingOnPerson: () => void = () => {};
+      const becameTask = new Promise<'task'>((resolve) => { waitingOnPerson = () => resolve('task'); });
+      const pending = tasks || onPending
+        ? (info: { expectedTimeoutMs: number; reason: string }) => {
+            if (tasks && info.reason === WAITING_ON_PERSON) waitingOnPerson();
+            // Progress belongs to the request, and a task's request is over:
+            // a task has no progress channel, its status message says it.
+            if (!isTask) onPending?.(info);
+          }
+        : undefined;
+
       // Run inside the request context so the dispatch layer can see this
       // call's abort signal and progress hook without every handler having
-      // to pass them down.
-      try {
-        const result = await withRequestContext({ signal: ctx?.mcpReq?.signal, onPending }, () => handler(args, ctx));
-        return name === 'list_handovers' ? result : withInboxNotice(result, opts.inboxWaiting);
-      } catch (err) {
-        return toStructuredError(err);
-      }
+      // to pass them down. Never rejects: an error becomes a result.
+      const settled = (async () => {
+        try {
+          const result = await withRequestContext({ signal: own?.signal ?? requestSignal, onPending: pending }, () => handler(args, ctx));
+          return name === 'list_handovers' ? result : withInboxNotice(result, opts.inboxWaiting);
+        } catch (err) {
+          return toStructuredError(err);
+        }
+      })();
+      if (!tasks) return settled;
+
+      const first = await Promise.race([settled.then(() => 'done' as const), becameTask]);
+      requestSignal?.removeEventListener('abort', followRequest);
+      if (first === 'done') return settled;
+      isTask = true;
+      const waitingFor = typeof (args as { toolName?: unknown } | null)?.toolName === 'string' ? (args as { toolName: string }).toolName : name;
+      return tasks.create({
+        statusMessage: `Waiting for the person to approve ${waitingFor} in Customaise.`,
+        settled,
+        cancel: () => own?.abort(new Error('The client cancelled the task.')),
+      });
     });
 }
 

@@ -29,6 +29,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { HANDBOOKS } from '../handbooks.js';
 
 function findSrcDir(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
@@ -49,6 +50,10 @@ function registeredResources(): string[] {
   // registerResource('name', 'customaise://uri', ...) and ResourceTemplate('customaise://uri/{x}')
   const re = /registerResource\(\s*'[^']+'\s*,\s*(?:new ResourceTemplate\(\s*)?'(customaise:\/\/[^']+)'/g;
   for (let m = re.exec(src); m; m = re.exec(src)) found.add(m[1]);
+  // The handbooks are registered in a loop over HANDBOOKS, which the regex cannot see.
+  assert.match(src, /for \(const handbook of HANDBOOKS\)[\s\S]{0,200}registerResource\(\s*handbook\.resource\.name,\s*handbook\.resource\.uri/,
+    'server.ts no longer registers each handbook as a resource');
+  for (const handbook of HANDBOOKS) found.add(handbook.resource.uri);
   return [...found].sort();
 }
 
@@ -100,6 +105,17 @@ describe('the CLI can reach what the server publishes', () => {
         `\`${command}\` is dispatchable but absent from the schema table, so an agent asking the CLI what it can do is told wrong`,
       );
     }
+  });
+
+  it('the handbooks have verbs of their own, in `schema` and --help, that read them a part at a time', () => {
+    // A resource is one document, so `resource` prints a handbook whole.
+    // `skill` prints what every job needs and names the rest, as a client
+    // that speaks Skills over MCP reads it.
+    const src = cli();
+    for (const command of ['skills', 'skill']) assert.match(src, new RegExp(`\\{ command: '${command}',`));
+    assert.match(src, /case 'skills':\s+case 'skill': \{[\s\S]{0,400}new SkillsClient\(client\)/);
+    assert.match(src, /customaise skills\s+the handbooks/);
+    assert.match(src, /customaise skill <name> \[file\]/);
   });
 
   it('both verbs appear in --help', () => {

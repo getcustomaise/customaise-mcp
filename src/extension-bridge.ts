@@ -920,7 +920,9 @@ export class ExtensionBridge implements Bridge {
       || before.configureWorldApiAvailable !== next.configureWorldApiAvailable
       // A follower's envelope reads this to tell its agent something is
       // waiting, so followers hear when it changes.
-      || (before.inboxWaiting ?? 0) !== (next.inboxWaiting ?? 0);
+      || (before.inboxWaiting ?? 0) !== (next.inboxWaiting ?? 0)
+      // A reloaded extension: a follower's `doctor` names the build.
+      || before.extensionBuildHash !== next.extensionBuildHash;
     this.systemStatus = next;
     if (changed) this._broadcastStatusToFollowers(this.isConnected);
   }

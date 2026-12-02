@@ -81,7 +81,10 @@ async function main(): Promise<void> {
 
   process.stderr.write('[customaise-mcp] MCP server running (stdio + WebSocket)\n');
 
+  let stopping = false;
   const shutdown = async () => {
+    if (stopping) return;
+    stopping = true;
     process.stderr.write('[customaise-mcp] Shutting down...\n');
     fileWatcher.stop();
     await bridge.close();
@@ -91,6 +94,14 @@ async function main(): Promise<void> {
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // The client closing its end of the pipe is how the stdio binding says it
+  // has gone, and the SDK's transport closes itself on it. Nothing else here
+  // would notice: the WebSocket server keeps the process alive, so a server
+  // whose IDE had left stayed up for good, holding the bridge port as leader
+  // with nobody to serve (probed 1 December 2026). Leave as on a signal; any
+  // follower takes the port over, as it does when a leader is stopped.
+  process.stdin.once('end', shutdown);
+  process.stdin.once('close', shutdown);
 }
 
 main().catch((err) => {
