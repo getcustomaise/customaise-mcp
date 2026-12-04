@@ -736,7 +736,7 @@ so a stream of replacements cannot create unbounded background work.
 ## Requirements
 
 - **Node.js** ≥ 20
-- **Chrome 147 or later** with Customaise (1.6.0 is the tested pair for 3.6.0), signed in, with **Agent Bridge** on.
+- **Chrome 147 or later** with Customaise (1.7.0 is the tested pair for 4.0.0), signed in, with **Agent Bridge** on.
 
 ## Plan tiers
 
