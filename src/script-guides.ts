@@ -390,7 +390,7 @@ Check these before deciding a script is broken:
 - **Allowed pages.** If the user lists any, userscripts run only on pages that match one.
 - **Blocked sources.** \`@require\` and \`@resource\` addresses on the user's Blocked sources never load. By default the list holds \`example.com\`, so load libraries from elsewhere.
 - **Private windows.** By default private windows share a temporary copy of each script's saved values, which ends when the last private window closes. Private downloads stay out of normal history.
-- **Browser setup.** Local UserScripts run on Free, signed out and without Agent Bridge. Enable Allow user scripts in Customaise's Chrome extension Details; check the individual script switch as well. Use https://customaise.com/connect/ to diagnose setup.
+- **Browser setup.** Local UserScripts run on Free, signed out and without Agent Bridge. Enable Allow User Scripts in Customaise's Chrome extension Details; check the individual script switch as well. Use https://customaise.com/connect/ to diagnose setup.
 - **Browser requirement.** Customaise 1.3.9 and later require Chrome 147 or later, matching the tested release baseline. \`@unwrap\` and \`@run-at context-menu\` are supported in that baseline. Firefox containers, Firefox-only globals and E4X syntax are not provided.
 - **Execution timing.** All five \`@run-at\` modes are supported. Their order is respected, but \`document-start\` cannot guarantee running before every website script. Handle a DOM that changes after injection.
 - **Plain http pages.** On an http page served by anything but localhost (a LAN server, an intranet name, an IP address) Chrome withholds secure-context APIs from the page and from the script: \`crypto.randomUUID\`, \`crypto.subtle\`, \`navigator.clipboard\` and \`navigator.mediaDevices\` are undefined there. GM APIs work on these pages. Copy with \`GM_setClipboard\`, make ids from \`crypto.getRandomValues\`, and don't test such a script only on localhost, which counts as secure.
@@ -439,7 +439,7 @@ The two sides meet over a WebSocket on \`localhost:4050\`, served by the Customa
 
 **Prerequisites for the user (one-time).** They need:
 1. Customaise extension installed (Web Store or unpacked).
-2. In current Chrome (138+), open Customaise’s Details at \`chrome://extensions\` and enable "Allow user scripts", for store and unpacked installs alike. Developer mode is additionally needed to load an unpacked extension.
+2. In current Chrome (138+), open Customaise’s Details at \`chrome://extensions\` and enable "Allow User Scripts", for store and unpacked installs alike. Developer mode is additionally needed to load an unpacked extension.
 3. Enable the intended AgentScript in Customaise’s Scripts panel. The AgentScripts tab filters the list; each script has its own enable switch.
 4. Open the matching site and sign in normally. Reload that page after installing or changing an AgentScript so its tools register.
 
@@ -573,6 +573,7 @@ Do not declare a variable, parameter or function named \`document\` or \`navigat
 - **\`registerTool\`'s result can be awaited** like the standard's promise. A validation error is still thrown synchronously, and a duplicate name is swallowed as described above.
 - **In-page consumers** list tools with \`getTools()\` and call one with \`executeTool(tool, input)\`, which resolves to the result as a string. Customaise keeps \`listTools()\` and \`callTool(name, args)\` as extras. A tool registered through Customaise goes through the consent gate whichever of these calls it.
 - **Schema**: the standard calls it \`inputSchema\`; Customaise also accepts \`schema\`.
+- **Declare every argument an agent may pass.** From extension 1.7.1, an agent's call that gives a name your schema's \`properties\` does not list is refused with \`invalid_argument\` before anyone is asked to approve it, and your tool does not run. Calls from the script's own remote are not checked, so a remote may pass names of its own. A schema that sets \`additionalProperties: true\` takes any name.
 `,
 
   networking: `## Advanced Networking & Auth Interception
@@ -905,7 +906,7 @@ Once your action tool works, \`delete_script\` the inspector. Or move its tools 
 
   troubleshooting: `## Troubleshooting — \`list_webmcp_tools\` returns empty after reload
 Walk these in order. Most common cause first:
-1. **Chrome's Allow user scripts setting is off.** Run \`customaise doctor\` to check it. If disabled, the user must enable "Allow user scripts" in Customaise's Details at \`chrome://extensions\`. There is no separate global AgentScripts switch in Customaise Settings.
+1. **Chrome's Allow User Scripts setting is off.** Run \`customaise doctor\` to check it. If disabled, the user must enable "Allow User Scripts" in Customaise's Details at \`chrome://extensions\`. There is no separate global AgentScripts switch in Customaise Settings.
 2. **\`@match\` doesn't actually match the URL.** Verify with \`list_tabs\` then compare the URL against your \`@match\` patterns. \`https://demo.example.com/*\` doesn't match \`http://...\` or a different subdomain.
 3. **The intended script is disabled.** Its own switch in Customaise's Scripts panel must be on. \`list_scripts\` shows the \`enabled\` boolean; the AgentScripts tab only filters the list.
 4. **Tab wasn't reloaded after export.** Manifest content scripts re-inject only on navigation. Call \`reload_tab\` explicitly.

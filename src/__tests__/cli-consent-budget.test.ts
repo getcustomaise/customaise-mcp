@@ -69,4 +69,20 @@ describe('the consent budget on customaise call', () => {
         assert.match(helper, /clearTimeout/, 'the note timer is never cleared, so a fast call would print it late');
         assert.ok(!/writeOut\(|process\.stdout\.write/.test(helper), 'the note writes to stdout, which corrupts the JSON contract');
     });
+
+    it('names consent only when the extension says the call waits for it', () => {
+        // One line used to name consent on every call past ten seconds, so an
+        // agent running an allowed, slow tool looked for an approval that did
+        // not exist (the bot's notes on Inbox Reply Filter, 12 December 2026).
+        const helper = cli.slice(
+            cli.indexOf('const callToolWithConsentBudget'),
+            cli.indexOf("switch (verb)"),
+        );
+        const progress = helper.indexOf('onprogress:');
+        assert.ok(progress > 0, 'the call no longer asks for progress, so a consent wait cannot be told from a slow tool');
+        const timed = helper.slice(helper.indexOf('setTimeout('), helper.indexOf('10_000'));
+        assert.ok(!/approval|for consent|needs consent/i.test(timed), 'the timed note names consent again: it fires on allowed calls too');
+        assert.match(helper.slice(progress), /waiting for consent/, 'a consent wait is no longer said');
+        assert.match(timed, /consentSaid/, 'the timed note prints after the consent note has said why the call waits');
+    });
 });

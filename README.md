@@ -213,8 +213,8 @@ can choose a script's provider (Jev, OpenAI Decisions API or Gemini Decisions AP
 question lists On or Off, and resume a script the loop guard paused for
 repeating the same input (`loop_repeat`). Switching a script's provider off is
 always allowed. Provider keys, the device's Allow Script Decisions switch, daily
-limits, pausing the device, a runaway-loop pause (`loop_runaway`) and scripts
-shared with the person stay with the person; those refusals carry error type
+limits, pausing the device and a runaway-loop pause (`loop_runaway`) stay with
+the person; those refusals carry error type
 `person_required` (CLI exit 6), and the agent should tell the person the step
 rather than retry.
 
@@ -253,7 +253,7 @@ customaise skill agentscripts references/cm-devtools.md  # one of its other file
 
 A client keeps a person's approval of a skill for exactly the files it has. A release that changes a handbook's text asks them again, and the changelog says which skills changed.
 
-## Updating to MCP/CLI 4.0.0 and extension 1.7.0
+## Updating to MCP/CLI 4.0.1 and extension 1.7.1
 
 The CLI and Desktop bundle ship the same tested runtime dependencies. Runtime
 dependencies are bundled in the npm tarball so fresh installs retain those
@@ -275,6 +275,13 @@ above, answers a call that is waiting for a person's approval with a task for
 clients that support MCP Tasks (see "What MCP clients see"), and shortens the
 server instructions so that Claude Code no longer cuts them off. The AgentScript
 handbook no longer repeats the Script Remotes guide: it points to it.
+
+4.0.1 adds no tool and changes no protocol. Its Script Remotes and Script
+Decisions guides cover what extension 1.7.1 adds for scripts: `CM_remote.update`,
+which changes a remote and never makes one, and `sent` on a pending Script
+Decisions input. With extension 1.7.1, `get_script_decisions` says when a
+script's provider key is missing or was refused, and `list_scripts` gives each
+script's version.
 
 Extension 1.6.0 adds Script Remotes. An AgentScript with
 `@grant CM_remote` opens a page it wrote on the user's phone, and that remote
@@ -608,7 +615,7 @@ For an agent with a terminal rather than an MCP client.
 npm i -g @customaise/mcp     # customaise and customaise-mcp on PATH (and mcp,
                              # the name npx starts the server by)
 customaise doctor            # bridge, sign-in, tier, quota, and whether
-                             # "Allow user scripts" is on. Costs no quota.
+                             # "Allow User Scripts" is on. Costs no quota.
 customaise init              # writes AGENTS.md in this project, so the next
                              # agent finds the CLI without being told
 ```
@@ -644,7 +651,10 @@ customaise schema                            # the whole command tree as JSON, f
 customaise daemon status | stop
 ```
 
-`customaise use --tab N` remembers the tab for the current working directory.
+`customaise use --tab N` remembers the tab for the current working directory,
+and `customaise use --clear` forgets it. `tab close` and `tab reload` with no id
+act on the remembered tab, else the active one. `tab close` answers with the
+`tabId` it closed, and closing the remembered tab forgets it.
 Bots sharing a directory can set distinct `CUSTOMAISE_CLI_SCOPE` values before
 both `use` and later commands. Scheduled routines should pass `--tab N` explicitly
 and verify the tab URL each run, since the browser itself remains shared and a
@@ -657,13 +667,13 @@ costs roughly half a second of package resolution per command against about
 fifty milliseconds installed. For anything in a loop, install it.
 
 **Output contract.** JSON on stdout, always, so it pipes. Diagnostics on
-stderr. `--pretty` indents the JSON; `-h` or `--help` prints usage, and `customaise schema` prints the whole command tree as JSON for an agent to read. Exit codes are the interface:
+stderr. `--pretty` indents the JSON; `-h` or `--help` prints usage (after a command, that command's lines), and `customaise schema` prints the whole command tree as JSON for an agent to read. Exit codes are the interface:
 
 | Code | Meaning |
 |---|---|
 | 0 | success |
 | 2 | usage error |
-| 3 | daemon or extension unreachable, including after signing out or with "Allow user scripts" off |
+| 3 | daemon or extension unreachable, including after signing out or with "Allow User Scripts" off; or the account could not be checked just now (`entitlement_unavailable`, `retryable: true`) |
 | 4 | signed in, but the token expired or could not be refreshed |
 | 5 | free-tier cap reached |
 | 6 | consent denied, or a change only the person can make (`person_required`) |
@@ -736,7 +746,7 @@ so a stream of replacements cannot create unbounded background work.
 ## Requirements
 
 - **Node.js** ≥ 20
-- **Chrome 147 or later** with Customaise (1.7.0 is the tested pair for 4.0.0), signed in, with **Agent Bridge** on.
+- **Chrome 147 or later** with Customaise (1.7.1 is the tested pair for 4.0.1), signed in, with **Agent Bridge** on.
 
 ## Plan tiers
 
@@ -765,7 +775,7 @@ When the cap fires, the server returns a JSON-RPC error with code `-40029` and a
 - Expected when the user denied the modal, the 5-minute budget expired, or a previous "Always deny" override was set on that tool. The user can reset per-tool overrides in extension Settings.
 
 **`list_webmcp_tools` returns empty after a reload**
-- Walk the conventions handbook's troubleshooting checklist. Check Chrome's **Allow user scripts** setting with `customaise doctor`, the intended script's enable switch in **Scripts**, and whether its `@match` covers the URL. Reload the page after installing or changing the script. See `customaise://agentscript-conventions` for the full list.
+- Walk the conventions handbook's troubleshooting checklist. Check Chrome's **Allow User Scripts** setting with `customaise doctor`, the intended script's enable switch in **Scripts**, and whether its `@match` covers the URL. Reload the page after installing or changing the script. See `customaise://agentscript-conventions` for the full list.
 
 ## License
 

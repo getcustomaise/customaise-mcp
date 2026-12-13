@@ -394,6 +394,23 @@ describe('CLI exit codes, end to end', () => {
       assert.match(bare.stderr, /customaise doctor/);
     });
 
+    // Grok Bot's staging test, 11 December 2026: `init --help` and
+    // `decisions --help` printed the whole text.
+    it('<command> --help prints that command\'s lines and the exit codes', async () => {
+      const decisions = await runCli(['decisions', '--help']);
+      assert.equal(decisions.code, 0, decisions.stderr);
+      assert.match(decisions.stdout, /customaise decisions set <id>/);
+      assert.match(decisions.stdout, /choose a script's provider/);
+      assert.match(decisions.stdout, /Exit: 0 ok, 2 usage/);
+      assert.doesNotMatch(decisions.stdout, /customaise doctor|Typical loop/);
+      const flagFirst = await runCli(['--help', 'decisions']);
+      assert.equal(flagFirst.code, 0, flagFirst.stderr);
+      assert.equal(flagFirst.stdout, decisions.stdout);
+      const unknown = await runCli(['nonsense', '--help']);
+      assert.equal(unknown.code, 0);
+      assert.match(unknown.stdout, /customaise doctor/);
+    });
+
     it('a save that succeeds at once prints no stage', async () => {
       nextAck = { success: true, result: { success: true, scriptId: 's1', name: 'Probe', warnings: [] } };
       const { code, stderr, stdout } = await runCli(['scripts', 'install', CLI]);
@@ -444,6 +461,10 @@ describe('CLI exit codes, end to end', () => {
       const boxed = JSON.parse((await runCli(['skill', 'script-remotes', 'references/handover.md', '--json'])).stdout);
       assert.equal(boxed.text, reference.stdout);
       assert.equal(boxed.uri, 'skill://customaise/script-remotes/references/handover.md');
+      // --json takes no value: before the file's name it once swallowed it, and
+      // the main handbook was printed in its place.
+      const jsonFirst = JSON.parse((await runCli(['skill', 'script-remotes', '--json', 'references/handover.md'])).stdout);
+      assert.equal(jsonFirst.uri, 'skill://customaise/script-remotes/references/handover.md');
       const file = join(configDir, 'skill.md');
       const written = JSON.parse((await runCli(['skill', 'agentscripts', '-o', file])).stdout);
       assert.equal(written.file, file);
@@ -716,6 +737,71 @@ describe('CLI exit codes, end to end', () => {
       dispatched.length = 0;
       await runCli(['tab', 'reload', '1']);
       assert.deepEqual(dispatched, ['reload_tab']);
+    });
+
+    it('the remembered tab is the one tab close and tab reload act on, and its loss says how to find it again', async () => {
+      // Both sent no tab at all and so acted on the active one, whatever was
+      // remembered. And a remembered tab that is gone answered only with an
+      // id the caller had never typed (an agent on a daily schedule, after
+      // each browser restart, December 2026).
+      nextAck = { success: true, result: [] };
+      assert.equal((await runCli(['use', '--tab', '4242'])).code, 0);
+      dispatched.length = 0; dispatchedArgs.length = 0;
+      await runCli(['tab', 'reload']);
+      await runCli(['tab', 'close']);
+      assert.deepEqual(dispatched, ['reload_tab', 'close_tab']);
+      assert.deepEqual(dispatchedArgs.map((args: any) => args.tabId), [4242, 4242]);
+      // Closing it forgot it: remember it again for what follows.
+      assert.deepEqual(JSON.parse((await runCli(['use'])).stdout).data, {});
+      assert.equal((await runCli(['use', '--tab', '4242'])).code, 0);
+
+      nextAck = { success: false, error: 'No tab with id: 4242.', error_data: { type: 'not_found' } };
+      const gone = await runCli(['tools']);
+      assert.equal(gone.code, 8, gone.stdout);
+      assert.match(JSON.parse(gone.stdout).error.message, /Tab 4242 was remembered with `customaise use`\. Find the tab again with `customaise tabs`/);
+      // A tab the caller named is not explained to them.
+      const named = await runCli(['tools', '--tab', '4242']);
+      assert.doesNotMatch(JSON.parse(named.stdout).error.message, /remembered/);
+      // A tab Chrome replaced is followed to its new id: the number differs.
+      nextAck = { success: false, error: 'No tab with id: 4243.', error_data: { type: 'not_found' } };
+      assert.match(JSON.parse((await runCli(['tools'])).stdout).error.message, /Tab 4242 was remembered/);
+      // The tab is there and something else is not: no talk of the tab.
+      nextAck = { success: false, error: 'No tool named "serch" on tab 4242. Tools on this tab: search.', error_data: { type: 'not_found' } };
+      assert.doesNotMatch(JSON.parse((await runCli(['call', 'serch'])).stdout).error.message, /remembered/);
+      // A tab named with --tab wins over the remembered one, here as everywhere.
+      nextAck = { success: true, result: { success: true, tabId: 7 } };
+      dispatchedArgs.length = 0;
+      await runCli(['tab', 'close', '--tab', '7']);
+      await runCli(['tab', 'reload', '--tab', '7']);
+      assert.deepEqual(dispatchedArgs.map((args: any) => args.tabId), [7, 7]);
+      // Named twice is a mistake, and so is tab 0, which the extension reads as "the active tab".
+      assert.equal((await runCli(['tab', 'close', '7', '--tab', '9'])).code, 2);
+      assert.equal((await runCli(['tab', 'close', '--tab', '0'])).code, 2);
+      assert.equal((await runCli(['tab', 'close', '0'])).code, 2);
+      // Closing the remembered tab forgets it; closing another leaves it.
+      assert.deepEqual(JSON.parse((await runCli(['use'])).stdout).data, { tabId: 4242 });
+      await runCli(['tab', 'close', '7']);
+      assert.deepEqual(JSON.parse((await runCli(['use'])).stdout).data, { tabId: 4242 });
+      nextAck = { success: true, result: { success: true, tabId: 4242 } };
+      await runCli(['tab', 'close']);
+      assert.deepEqual(JSON.parse((await runCli(['use'])).stdout).data, {});
+      assert.equal((await runCli(['use', '--tab', '4242'])).code, 0);
+
+      assert.equal((await runCli(['use', '--clear'])).code, 0);
+      assert.deepEqual(JSON.parse((await runCli(['use'])).stdout).data, {});
+      nextAck = { success: true, result: [] };
+      dispatchedArgs.length = 0;
+      await runCli(['tab', 'reload']);
+      assert.equal((dispatchedArgs[0] as any).tabId, undefined);
+      assert.equal((await runCli(['use', '--tab', '1', '--clear'])).code, 2);
+    });
+
+    it('an account that could not be checked just now is exit 3, not a failure', async () => {
+      nextAck = { success: false, error: 'Account verification is temporarily unavailable. Retry shortly; your plan has not been changed.', error_data: { type: 'entitlement_unavailable', retryable: true } };
+      const { code, stdout } = await runCli(['tabs']);
+      assert.equal(code, 3, stdout);
+      assert.equal(JSON.parse(stdout).error.type, 'entitlement_unavailable');
+      nextAck = { success: true, result: [] };
     });
 
     it('never dispatches get_system_status at all', async () => {

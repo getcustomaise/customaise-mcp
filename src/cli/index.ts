@@ -29,7 +29,7 @@ import { isRejection, rejectionMessage } from './rejection.js';
 import { buildPrimer, PRIMER_BEGIN, PRIMER_END } from './primer.js';
 import { installCrashGuard, connectToDaemon } from './connect.js';
 import { PKG_VERSION } from '../build-server.js';
-import { readState, writeState, resolveTab } from './state.js';
+import { readState, writeState, resolveTab, clearState } from './state.js';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { createTaskRpc } from './task-rpc.js';
 import type { Skill } from '@modelcontextprotocol/client/ext/skills';
@@ -86,6 +86,7 @@ const USAGE = `customaise ${PKG_VERSION}: drive the Customaise extension from a 
                                           selection -o DIR writes .dom.md there
   customaise shot [--tab N] -o FILE       screenshot a tab
   customaise use --tab N                  remember a tab for later commands
+  customaise use --clear                  forget it: commands act on the active tab again
   customaise daemon <status|stop>         inspect or stop the resident daemon
   customaise init [-o FILE]               write an agent primer (default AGENTS.md)
   customaise skills                       the handbooks: how to build each kind of script
@@ -128,10 +129,10 @@ const COMMANDS: ReadonlyArray<{ command: string; description: string; tool?: str
   { command: 'doctor', description: 'bridge, build, sign-in, tier, quota, gate; costs no quota', tool: 'get_bridge_status', flags: ['--script ID', '--operation ID'] },
   { command: 'tools', description: 'WebMCP tools registered on a tab', tool: 'list_webmcp_tools', flags: ['--tab N'] },
   { command: 'call <tool>', description: 'invoke a WebMCP tool; may wait for the user to approve. --detach does not wait for them: a tool that needs approval answers with a task id at once (collect with `task wait`), any other answers as usual', tool: 'call_webmcp_tool', flags: ['--args JSON', '--args-file FILE', '--tab N', '--detach'] },
-  { command: 'task wait', description: 'the result of a detached call, printed as `call` would have, once the person has decided; answers waiting: true at the timeout', flags: ['--timeout SEC'] },
-  { command: 'task get', description: 'how a detached call stands: working, completed (with its result) or cancelled' },
-  { command: 'task cancel', description: 'stop following a detached call; closes the approval prompt if it is still open' },
-  { command: 'scripts list', description: 'installed scripts', tool: 'list_scripts' },
+  { command: 'task wait <id>', description: 'the result of a detached call, printed as `call` would have, once the person has decided; answers waiting: true at the timeout', flags: ['--timeout SEC'] },
+  { command: 'task get <id>', description: 'how a detached call stands: working, completed (with its result) or cancelled' },
+  { command: 'task cancel <id>', description: 'stop following a detached call; closes the approval prompt if it is still open' },
+  { command: 'scripts list', description: 'installed scripts, each with its version', tool: 'list_scripts' },
   { command: 'scripts get <id>', description: 'write a script to a local file', tool: 'import_script', flags: ['-o FILE'] },
   { command: 'scripts install FILE', description: 'push a local file into Customaise', tool: 'export_script', flags: ['--id ID'] },
   { command: 'scripts enable <id>', description: 'turn a script on', tool: 'toggle_script' },
@@ -150,27 +151,75 @@ const COMMANDS: ReadonlyArray<{ command: string; description: string; tool?: str
   { command: 'tab list', description: 'open browser tabs (same as tabs)', tool: 'list_tabs' },
   { command: 'tab open <url>', description: 'open a tab', tool: 'open_tab' },
   { command: 'tab focus <id>', description: 'bring a tab to the front', tool: 'focus_tab' },
-  { command: 'tab close [id]', description: 'close a tab (default: the remembered or active one)', tool: 'close_tab' },
-  { command: 'tab reload [id]', description: 'reload a tab, re-injecting scripts', tool: 'reload_tab' },
+  { command: 'tab close [id]', description: 'close a tab (default: the remembered or active one); closing the remembered tab forgets it', tool: 'close_tab', flags: ['--tab N'] },
+  { command: 'tab reload [id]', description: 'reload a tab, re-injecting scripts (default: the remembered or active one)', tool: 'reload_tab', flags: ['--tab N'] },
   { command: 'tab shot', description: 'screenshot a tab (same as shot)', tool: 'take_screenshot', flags: ['-o FILE', '--tab N'] },
-  { command: 'tab use', description: 'remember a tab for later commands (same as use)', flags: ['--tab N'] },
+  { command: 'tab use', description: 'remember a tab for later commands (same as use)', flags: ['--tab N', '--clear'] },
   { command: 'context page', description: 'DOM snapshot of a tab', tool: 'get_page_context', flags: ['--tab N'] },
   { command: 'context console', description: 'console output of a tab', tool: 'get_console_context', flags: ['--tab N'] },
   { command: 'context selection', description: 'elements the user selected visually', tool: 'get_selected_elements', flags: ['-o DIR'] },
   { command: 'shot', description: 'screenshot a tab', tool: 'take_screenshot', flags: ['-o FILE', '--tab N'] },
-  { command: 'use', description: 'remember a tab for later commands; bare, print what is remembered', flags: ['--tab N'] },
+  { command: 'use', description: 'remember a tab for later commands; bare, print what is remembered; --clear forgets it', flags: ['--tab N', '--clear'] },
   { command: 'daemon status', description: 'is the resident daemon running' },
   { command: 'daemon stop', description: 'stop the resident daemon' },
   { command: 'init', description: 'write an agent primer (default AGENTS.md)', flags: ['-o FILE'] },
   { command: 'skills', description: 'the handbooks, one per kind of script: name, what it is for, and its files' },
-  { command: 'skill', description: 'read a handbook as markdown by name (agentscripts, userscripts, script-decisions, script-remotes); its last section lists its other files and when to read each, read one with `skill <name> <file>`; --json wraps the text, -o FILE writes it to a file', flags: ['--json', '-o FILE'] },
+  { command: 'skill <name> [file]', description: 'read a handbook as markdown by name (agentscripts, userscripts, script-decisions, script-remotes); its last section lists its other files and when to read each, read one with `skill <name> <file>`; --json wraps the text, -o FILE writes it to a file', flags: ['--json', '-o FILE'] },
   { command: 'resources', description: 'documents the server publishes, including how to build scripts' },
-  { command: 'resource', description: 'read one resource by name or customaise:// uri; --raw prints its text as it is, -o FILE writes it to a file', flags: ['--raw', '-o FILE'] },
+  { command: 'resource <name|uri>', description: 'read one resource by name or customaise:// uri; --raw prints its text as it is, -o FILE writes it to a file', flags: ['--raw', '-o FILE'] },
   { command: 'schema', description: 'this command tree as JSON' },
   { command: 'version', description: 'print the version' },
 ];
 
 interface Flags { [k: string]: string | boolean }
+
+/**
+ * The words after the last one a command takes, by its line in COMMANDS:
+ * each is a usage error, never dropped. `customaise call mail_needs_reply
+ * '{"brief_only":true}'` ran the tool with no arguments and exited 0, so a
+ * bot that asked for a brief got a whole check's 66 KB and measured it as the
+ * brief (13 December 2026; arguments go in --args). Empty for a command no
+ * line names, which the dispatcher refuses itself.
+ */
+function wordsLeftOver(positional: string[]): { command: string; extra: string[] } | null {
+  const line = commandLine(positional);
+  if (!line || positional.length <= line.words.length) return null;
+  return { command: line.command, extra: positional.slice(line.words.length) };
+}
+
+/** A command's words as written in COMMANDS: <id>, [id] and FILE stand for a word given. */
+const placeholderWord = (word: string) => /^[<[]/.test(word) || /^[A-Z]+$/.test(word);
+
+/** The line of COMMANDS the words name, the longest that fits; null for none. */
+function commandLine(positional: string[]): { command: string; words: string[]; flags: string[] } | null {
+  let found: { words: string[]; flags: string[] } | null = null;
+  for (const { command, flags } of COMMANDS) {
+    const words = command.split(' ');
+    if (!words.every((word, i) => placeholderWord(word) || positional[i] === word)) continue;
+    if (!found || words.length > found.words.length) found = { words, flags: flags || [] };
+  }
+  return found && { command: found.words.filter((word) => !placeholderWord(word)).join(' '), ...found };
+}
+
+/** A flag's name as parseFlags keeps it: `--tab N` is tab, `-o FILE` is out. */
+const flagName = (spec: string) => (spec.startsWith('-o') ? 'out' : spec.split(' ')[0].slice(2));
+
+/** Flags every command takes. */
+const EVERY_COMMAND_FLAGS = new Set(['pretty', 'help', 'version']);
+
+/**
+ * The flags given that the command's line in COMMANDS does not list. Each is
+ * a usage error: `customaise call my_tool --arg '{...}'` (for --args) ran the
+ * tool with no arguments, as any flag no command reads was taken and ignored
+ * (13 December 2026). Empty for a command no line names.
+ */
+function flagsNotTaken(positional: string[], flags: Flags): { command: string; given: string[]; takes: string[] } | null {
+  const line = commandLine(positional);
+  if (!line) return null;
+  const takes = line.flags.map(flagName);
+  const given = Object.keys(flags).filter((name) => !EVERY_COMMAND_FLAGS.has(name) && !takes.includes(name));
+  return given.length ? { command: line.command, given, takes: line.flags.map((spec) => spec.split(' ')[0]) } : null;
+}
 
 /**
  * Flags that carry a value. Bare, they are a typo, and the typo used to be
@@ -184,6 +233,14 @@ const SAVE_PROGRESS_AFTER_MS = 3_000;
 
 const VALUE_FLAGS = new Set(['tab', 'out', 'args', 'args-file', 'id', 'script', 'operation', 'sets', 'timeout', 'remote', 'as', 'failed']);
 
+/**
+ * Flags that take no value, from COMMANDS. One never takes the word after it:
+ * `customaise skill agentscripts --json references/x.md` set --json to the
+ * file's name, so the main handbook was printed in place of the file.
+ */
+const SWITCH_FLAGS = new Set(['version', ...COMMANDS.flatMap((line) => (line.flags || [])
+  .filter((spec) => /^--[a-z-]+$/.test(spec)).map((spec) => spec.slice(2)))]);
+
 function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
   const positional: string[] = [];
   const flags: Flags = {};
@@ -193,6 +250,7 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
     if (a.startsWith('--')) {
       const key = a.slice(2);
       const next = argv[i + 1];
+      if (SWITCH_FLAGS.has(key)) { flags[key] = true; continue; }
       if (next !== undefined && !next.startsWith('--')) { flags[key] = next; i++; continue; }
       if (VALUE_FLAGS.has(key)) fail(EXIT.USAGE, '--' + key + ' expects a value.');
       flags[key] = true;
@@ -205,26 +263,52 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Flags } {
       flags.out = next;
       continue;
     }
+    // A short flag no command takes, kept under its own letter for the check
+    // in main(). Only -o and -h are flags; a word that is only a dash is not.
+    if (/^-[^-]/.test(a)) { flags[a] = true; continue; }
     positional.push(a);
   }
   return { positional, flags };
+}
+
+/**
+ * `customaise <command> --help`: that command's lines of USAGE, each with the
+ * lines that continue it, and the exit codes. Null for a word no line names,
+ * which gets the whole text.
+ */
+function commandUsage(command: string): string | null {
+  const lines = USAGE.slice(0, USAGE.indexOf('Typical loop:')).split('\n');
+  const out: string[] = [];
+  let taking = false;
+  for (const line of lines) {
+    const start = line.match(/^  customaise (\S+)/);
+    if (start) taking = start[1] === command;
+    else if (!/^ {4,}\S/.test(line)) taking = false;
+    if (taking) out.push(line);
+  }
+  if (!out.length) return null;
+  return out.join('\n') + '\n\n' + USAGE.slice(USAGE.indexOf('JSON on stdout')) + '\n';
 }
 
 /** A positional tab id, rejected as a usage error rather than sent as NaN. */
 function tabNumber(raw: string): number {
   const n = Number(raw);
   if (!Number.isFinite(n)) fail(EXIT.USAGE, 'tab id must be a number, got "' + raw + '"');
-  if (!Number.isSafeInteger(n) || n < 0) fail(EXIT.USAGE, 'tab id must be a non-negative integer');
+  // No tab has id 0, and the extension reads 0 as "none given": the active tab.
+  if (!Number.isSafeInteger(n) || n < 1) fail(EXIT.USAGE, 'tab id must be a positive integer');
   return n;
 }
+
+/** The remembered tab this command acted on, when no `--tab` named one. */
+let rememberedTab: number | undefined;
 
 function tabOf(flags: Flags): number | undefined {
   const raw = flags.tab;
   // `--tab` without a value is rejected in parseFlags, so `true` cannot
   // reach here; absent means "use the sticky tab, else the active one".
-  if (raw === undefined) return resolveTab(undefined);
+  if (raw === undefined) { rememberedTab = resolveTab(undefined); return rememberedTab; }
   const n = Number(raw);
-  if (!Number.isSafeInteger(n) || n < 0) fail(EXIT.USAGE, '--tab expects a non-negative integer, got "' + raw + '"');
+  if (!Number.isSafeInteger(n) || n < 1) fail(EXIT.USAGE, '--tab expects a positive integer, got "' + raw + '"');
   return resolveTab(n);
 }
 
@@ -255,7 +339,15 @@ function present(result: any, passthrough = false): never {
   const structured = result?.structuredContent;
   if (result?.isError) {
     const err = structured?.error ?? {};
-    const message = err.message ?? result?.content?.[0]?.text ?? 'Tool call failed.';
+    let message = err.message ?? result?.content?.[0]?.text ?? 'Tool call failed.';
+    // A tab's id does not outlive its tab or a browser restart, and the id
+    // in the message is one the caller never typed.
+    // Only a missing TAB: a tool, script or remote that is not there names
+    // the tab too. A tab Chrome replaced is followed to its new id, so the
+    // number in the message need not be the one remembered.
+    if (err.type === 'not_found' && rememberedTab !== undefined && /^(No tab with id|Tab not found)\b/.test(String(message))) {
+      message += ` Tab ${rememberedTab} was remembered with \`customaise use\`. Find the tab again with \`customaise tabs\`, then \`customaise use --tab N\`, or forget it with \`customaise use --clear\`.`;
+    }
     writeErr('customaise: ' + message + '\n');
     emit({ ok: false, error: { ...err, message } });
     process.exit(exitCodeForErrorType(err.type));
@@ -285,13 +377,13 @@ function present(result: any, passthrough = false): never {
     // better than pretending it parsed.
     try { data = JSON.parse(text); } catch { data = text; }
   }
-  // The "Allow user scripts" toggle is off, so nothing this agent installs will
+  // The "Allow User Scripts" toggle is off, so nothing this agent installs will
   // run and no tool will ever register. Said on stderr, because stdout is the
   // machine-readable half and must stay parseable.
   if (data && typeof data === 'object' && (data as Record<string, unknown>).userScriptsDisabled === true) {
     writeErr(
-      'customaise: "Allow user scripts" is OFF for Customaise in chrome://extensions, '
-      + 'so scripts cannot run. Open Customaise Details, enable Allow user scripts, '
+      'customaise: "Allow User Scripts" is OFF for Customaise in chrome://extensions, '
+      + 'so scripts cannot run. Open Customaise Details, enable Allow User Scripts, '
       + 'then reload the target tab.\n');
   }
 
@@ -323,15 +415,23 @@ function outputFromEnv(): { output?: 'file' | 'inline' } {
   return v === 'file' || v === 'inline' ? { output: v } : {};
 }
 
+const withTab = (tabId: number | undefined): Record<string, unknown> => (tabId === undefined ? {} : { tabId });
+
 /** `use` is local state; it needs no daemon and no extension. */
 function handleUse(flags: Flags): never {
+  if (flags.clear) {
+    if (flags.tab !== undefined) fail(EXIT.USAGE, 'Give --tab N or --clear, not both.');
+    clearState();
+    emit({ ok: true, data: {} });
+    process.exit(EXIT.OK);
+  }
   const raw = flags.tab;
   if (raw === undefined || raw === true) {
     emit({ ok: true, data: readState() });
     process.exit(EXIT.OK);
   }
   const n = Number(raw);
-  if (!Number.isSafeInteger(n) || n < 0) fail(EXIT.USAGE, '--tab expects a non-negative integer, got "' + raw + '"');
+  if (!Number.isSafeInteger(n) || n < 1) fail(EXIT.USAGE, '--tab expects a positive integer, got "' + raw + '"');
   writeState({ ...readState(), tabId: n });
   emit({ ok: true, data: { tabId: n } });
   process.exit(EXIT.OK);
@@ -349,8 +449,26 @@ async function main(): Promise<void> {
   // `customaise --help` went to stderr and exited 2, so the first command a
   // new agent runs was reported to it as a failure. With no command at all it
   // is still a usage error, on stderr.
-  if (flags.help) { writeOut(USAGE + '\n'); process.exit(EXIT.OK); }
+  if (flags.help) {
+    // `--help decisions` reads its command as the flag's value.
+    const command = typeof flags.help === 'string' ? flags.help : positional[0];
+    writeOut((command && commandUsage(command)) || USAGE + '\n');
+    process.exit(EXIT.OK);
+  }
   if (positional.length === 0) { writeErr(USAGE + '\n'); process.exit(EXIT.USAGE); }
+  const notTaken = flagsNotTaken(positional, flags);
+  if (notTaken) {
+    const named = notTaken.given.map((name) => (name === 'out' ? '-o' : name.startsWith('-') ? name : '--' + name)).join(', ');
+    fail(EXIT.USAGE, `"customaise ${notTaken.command}" takes no ${named}. Nothing was run. `
+      + (notTaken.takes.length ? `It takes: ${notTaken.takes.join(', ')}.` : 'It takes no flags.')
+      + ` See customaise ${positional[0]} --help.`);
+  }
+  const leftOver = wordsLeftOver(positional);
+  if (leftOver) {
+    const json = /^\s*[[{]/.test(leftOver.extra[0]);
+    fail(EXIT.USAGE, `Unexpected "${leftOver.extra.join(' ')}" after "customaise ${leftOver.command}". Nothing was run.`
+      + (json && leftOver.command === 'call' ? ` Tool arguments go in --args: customaise call ${positional[1]} --args '${leftOver.extra[0]}'` : ` See customaise ${positional[0]} --help.`));
+  }
 
   installCrashGuard(fail);
 
@@ -449,7 +567,7 @@ async function main(): Promise<void> {
           [EXIT.OK]: 'ok',
           [EXIT.ERROR]: 'error',
           [EXIT.USAGE]: 'usage: unknown verb, missing argument, bad JSON',
-          [EXIT.UNAVAILABLE]: 'daemon or extension not reachable; do not retry blindly',
+          [EXIT.UNAVAILABLE]: 'daemon or extension not reachable, or the account could not be checked just now; do not retry blindly',
           [EXIT.AUTH]: 'signed out; retrying will not help',
           [EXIT.CAP]: 'free-tier cap reached; stop and surface the upgrade path',
           [EXIT.DENIED]: 'the person denied consent, or only the person can make this change; do not retry',
@@ -560,9 +678,9 @@ async function main(): Promise<void> {
    * Approve at minute two and nobody is listening. Finding 46 in the ARD,
    * specified there and missed in the first implementation pass.
    *
-   * The stderr note exists because a terminal that has said nothing for ten
-   * seconds looks hung. It goes to stderr so stdout stays parseable JSON,
-   * and it is cleared on completion so a fast call never prints it.
+   * The stderr notes exist because a terminal that has said nothing for ten
+   * seconds looks hung. They go to stderr so stdout stays parseable JSON,
+   * and the timed one is cleared on completion so a fast call never prints it.
    */
   const CONSENT_BUDGET_MS = 330_000;
   // A detached call and what follows it: requests the SDK client cannot make (task-rpc.ts).
@@ -574,13 +692,27 @@ async function main(): Promise<void> {
   });
 
   const callToolWithConsentBudget = async (name: string, args: Record<string, unknown>) => {
+    // Two different silences. The extension says when a call waits for the
+    // person's consent (a progress tick, the moment the approval opens):
+    // only then is consent named. A tool that is simply slow gets a line
+    // that asks nothing of anybody. Until 4.0.1 one line covered both and
+    // named consent on every call past ten seconds, so an agent running an
+    // allowed tool went looking for an approval that did not exist.
+    let consentSaid = false;
     const note = setTimeout(() => {
-      writeErr(
-        'customaise: still waiting. If this tool needs consent, an approval card is open on the page in the browser; with Remote Approvals on, it can also be answered from the account page or a phone (up to 5 minutes).\n',
-      );
+      if (!consentSaid) writeErr('customaise: still running; the tool has not answered yet (it may take up to 5 minutes).\n');
     }, 10_000);
     try {
-      return await client.callTool({ name, arguments: args }, { timeout: CONSENT_BUDGET_MS });
+      return await client.callTool({ name, arguments: args }, {
+        timeout: CONSENT_BUDGET_MS,
+        onprogress: () => {
+          if (consentSaid) return;
+          consentSaid = true;
+          writeErr(
+            'customaise: waiting for consent. An approval card is open on the page in the browser; with Remote Approvals on, it can also be answered from the account page or a phone (up to 5 minutes).\n',
+          );
+        },
+      });
     } finally {
       clearTimeout(note);
     }
@@ -635,7 +767,7 @@ async function main(): Promise<void> {
       }
       const s = r?.structuredContent ?? {};
       const gateOff = s.systemStatus?.userScriptsDisabled === true;
-      // Attached is not usable: with "Allow user scripts" off the extension
+      // Attached is not usable: with "Allow User Scripts" off the extension
       // answers and nothing runs. `extension` says which of the two it is,
       // because "unreachable" beside a signed-in account and a plan tier sent
       // an agent looking for a connection fault (24 November 2026).
@@ -822,13 +954,23 @@ async function main(): Promise<void> {
         if (!third) fail(EXIT.USAGE, 'customaise tab focus <tabId>');
         return present(await callTool('focus_tab', { tabId: tabNumber(third) }));
       }
+      // With no id: the remembered tab, else the active one, as every other
+      // command. Both sent nothing and so acted on the active tab even with
+      // a tab remembered, which is not what their help said.
+      if ((sub === 'close' || sub === 'reload') && third !== undefined && flags.tab !== undefined) {
+        fail(EXIT.USAGE, 'Name the tab once: `customaise tab ' + sub + ' N` or `--tab N`.');
+      }
       if (sub === 'close') {
-        return present(await callTool('close_tab',
-          third === undefined ? {} : { tabId: tabNumber(third) }));
+        const closing = third === undefined ? withTab(tabOf(flags)) : { tabId: tabNumber(third) };
+        const closed: any = await callTool('close_tab', closing);
+        // The remembered tab is gone with it: later commands act on the
+        // active tab again and are not each refused for a tab that is closed.
+        if (!closed?.isError && closing.tabId !== undefined && closing.tabId === readState().tabId) clearState();
+        return present(closed);
       }
       if (sub === 'reload') {
         return present(await callTool('reload_tab',
-          third === undefined ? {} : { tabId: tabNumber(third) }));
+          third === undefined ? withTab(tabOf(flags)) : { tabId: tabNumber(third) }));
       }
       return fail(EXIT.USAGE, 'customaise tab <list|open|close|focus|reload|shot|use> ...');
     }

@@ -75,9 +75,10 @@ describe('Script Decisions tools', () => {
     assert.match(set, /Switching a script off is always allowed/);
     assert.match(set, /resumes a script the loop guard paused for repeating the same input/);
     for (const kept of ['provider keys', "this device's Allow Script Decisions switch", 'daily limits', 'pausing this device',
-      'a script paused for a runaway loop (loop_runaway)', 'scripts shared with them']) {
+      'a script paused for a runaway loop (loop_runaway)']) {
       assert.ok(set.includes(kept), `set_script_decisions does not say "${kept}" stays with the person`);
     }
+    assert.match(set, /A script shared with the person counts as theirs here: its provider is its settings, not its code/);
     assert.match(set, /When the error type is person_required, tell the person the next step the message names and do not retry/);
     assert.match(set, /After service_unavailable or a timeout the outcome is uncertain: read the state with get_script_decisions/);
     for (const text of [get, set]) {

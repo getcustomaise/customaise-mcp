@@ -183,13 +183,13 @@ describe('Server Tool Registration', () => {
     assert.ok(resource);
     const result = await resource.handler(new URL('customaise://agentscript-conventions'));
     const text = result.contents.map((item: any) => item.text).join('\n');
-    assert.match(text, /Allow user scripts/);
+    assert.match(text, /Allow User Scripts/);
     assert.match(text, /Enable the intended AgentScript in Customaise’s Scripts panel/);
     assert.match(text, /each script has its own enable switch/);
     assert.match(text, /Reload that page after installing or changing an AgentScript/);
     assert.match(text, /\*\*Internal tools on plain http\.\*\* An intranet app served over http from anything but localhost/);
     assert.match(text, /Tools still register; make ids from `crypto\.getRandomValues` and copy with `GM_setClipboard`/);
-    assert.match(text, /Chrome's Allow user scripts setting is off/);
+    assert.match(text, /Chrome's Allow User Scripts setting is off/);
     assert.match(text, /The intended script is disabled/);
     assert.doesNotMatch(text, /global AgentScripts (?:toggle|gate)|Even with the global gate on|Settings → Script Management → ON/i);
   });

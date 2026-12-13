@@ -36,7 +36,8 @@ customaise doctor
 It reports the daemon, whether the extension is attached, whether you are
 signed in, your plan tier, how much quota is left, whether remote approvals are
 on, and whether user scripts are allowed. If it exits 3, stop and read the
-message rather than retrying: every cause of a 3 needs a person, not a retry.
+message rather than retrying at once: what \`doctor\` reports with a 3 mostly
+needs a person (a browser that is closed, signed out, or has user scripts off).
 
 Two ports appear in its output and they are meant to differ. \`endpoint\`
 (127.0.0.1:4051 by default) is where this CLI talks to the daemon.
@@ -83,8 +84,8 @@ customaise decisions mcp_script_123      # one script: question lists and their 
 customaise decisions set mcp_script_123 jev   # or openai-decisions, gemini-decisions; off always works
 \`\`\`
 
-Keys, this device's access, daily limits and pause, runaway-loop pauses and
-shared scripts stay with the person. Exit 6 from these means only the person
+Keys, this device's access, daily limits and pause, and runaway-loop pauses
+stay with the person. A shared script's provider may be chosen like any other. Exit 6 from these means only the person
 can make that change: tell them the step the message names, and do not retry.
 
 Sharing uses Quick Actions → Share Script in extension 1.3.7: Publish & share
@@ -104,7 +105,8 @@ is, whether it hands over to you, and what to do next. Give the user the link,
 then wait for what they send:
 
 \`\`\`sh
-customaise inbox wait --remote REMOTE_ID --as "Your Name"   # returns the item the moment they tap
+customaise inbox wait --remote REMOTE_ID --as "Your Name"   # returns the item the moment they tap; waits 300 s
+customaise inbox wait --remote REMOTE_ID --timeout 90       # when your shell stops a command sooner than that
 customaise inbox done h_abc123           # after you acted on it
 customaise inbox done h_abc123 --failed "The tab is signed out"   # you could not: their remote shows why
 customaise inbox                         # what is waiting; takes nothing
@@ -148,7 +150,7 @@ code, never on message text:
 |---|---|
 | 0 | success |
 | 2 | your command was malformed; fix and retry |
-| 3 | daemon or extension unreachable; stop, do not retry blindly |
+| 3 | daemon or extension unreachable, or the account could not be checked just now; stop, do not retry blindly |
 | 4 | sign-in expired; the user must act |
 | 5 | quota reached; stop and surface the upgrade path |
 | 6 | the person denied consent, or only the person can make that change; a decision, do not retry |

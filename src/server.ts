@@ -169,7 +169,7 @@ export function registerTools(
 ): void {
 
   // ─── Master-gate detection (Round-33 follow-up) ─────────────────────
-  // The per-extension "Allow user scripts" permission controls access to
+  // The per-extension "Allow User Scripts" permission controls access to
   // chrome.userScripts on current Chrome. When off, UserScripts and AgentScripts are snoozed
   // globally, zero tools register on any tab, and the agent investigating
   // "why no tools" typically spends N tool calls poking at the page before
@@ -183,11 +183,11 @@ export function registerTools(
     `║ ⚠️  ACTION REQUIRED — Customaise scripts are snoozing.             ║\n` +
     `╚════════════════════════════════════════════════════════════════════╝\n` +
     `\n` +
-    `The "Allow user scripts" master toggle on chrome://extensions is OFF.\n` +
+    `The "Allow User Scripts" master toggle on chrome://extensions is OFF.\n` +
     `Enable this per-extension permission to allow installed scripts to run.\n` +
     `\n` +
     `TELL THE USER: open chrome://extensions, open Customaise Details,\n` +
-    `and enable "Allow user scripts" for the extension.\n` +
+    `and enable "Allow User Scripts" for the extension.\n` +
     `Then reload the target tab. Developer mode is needed for unpacked installs.\n` +
     `\n` +
     `(The structured response below is included for reference; until the\n` +
@@ -216,7 +216,7 @@ export function registerTools(
    * The CLI parses `structuredContent`, deliberately kept as clean JSON, so a
    * terminal agent got total silence in exactly the situation the banner
    * exists for: scripts install fine, no tool ever registers, and nothing
-   * anywhere says the "Allow user scripts" permission is off.
+   * anywhere says the "Allow User Scripts" permission is off.
    *
    * A separate field rather than prose prepended to the JSON, because
    * prepending is what broke `JSON.parse` and made the CLI emit the whole
@@ -237,7 +237,7 @@ export function registerTools(
 
   // ─── Script Lifecycle ───────────────────────────────────────────────
 
-  server.registerTool('list_scripts', { description: 'List all scripts (UserScripts & AgentScripts) installed in Customaise with their IDs, names, enabled status, match patterns, and whether they are shared (subscribed). Scripts marked isShared are read-only subscriptions — they cannot be imported, exported, or deleted directly. To edit a shared script, call import_script with fork:true (creates an independent editable copy). To uninstall a shared script, the user must unsubscribe from the extension UI.', inputSchema: z.object({}), annotations: { title: 'List scripts', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async () => {
+  server.registerTool('list_scripts', { description: 'List all scripts (UserScripts & AgentScripts) installed in Customaise with their IDs, names, versions (version: the @version of the installed code, also for a shared script whose source cannot be read; null when it declares none, and absent on an extension before 1.7.1), enabled status, match patterns, and whether they are shared (subscribed). Scripts marked isShared are read-only subscriptions — they cannot be imported, exported, or deleted directly. To edit a shared script, call import_script with fork:true (creates an independent editable copy). To uninstall a shared script, the user must unsubscribe from the extension UI.', inputSchema: z.strictObject({}), annotations: { title: 'List scripts', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async () => {
               const result = await bridge.dispatchTool('list_scripts', {});
               const gate = checkUserScriptsGate();
               return {
@@ -265,7 +265,7 @@ Forked/duplicated scripts land DISABLED in the user's library (D10 trust ceremon
 
 Without 'fork', subscribed scripts cannot be imported — they're read-only and the call refuses with a clear error pointing at fork:true. Owned scripts import normally (edit-in-place workflow).
 
-IMPORTANT: Save files inside your current workspace or project directory (e.g., ./customaise-scripts/), never in /tmp.`, inputSchema: z.object({
+IMPORTANT: Save files inside your current workspace or project directory (e.g., ./customaise-scripts/), never in /tmp.`, inputSchema: z.strictObject({
               scriptId: z.string().describe('The ID of the script to import (get from list_scripts). When fork=true, this is the source script to fork from; the returned scriptId is the new fork.'),
               filePath: z.string().describe('Local file path inside your workspace to write the script to (e.g., ./customaise-scripts/my-script.agent.js). Do NOT use /tmp.'),
               fork: z.boolean().optional().describe('When true, fork the script into a new editable copy and import THAT copy. Always creates a new script (Fork for shared sources, Duplicate for owned). Required for subscribed/shared scripts. Default false.')
@@ -347,7 +347,7 @@ IMPORTANT: Save files inside your current workspace or project directory (e.g., 
   server.registerTool('export_script', { description: `Export a script from a local file into Customaise. The file will be validated through Customaise's sanitization pipeline (syntax checking, AST validation, security analysis). If valid, the script is installed and ready to execute on matching pages. If invalid, detailed diagnostics explain exactly what to fix. Pass scriptId to update an existing script instead of creating a new one. Pass expectedCodeHash from import_script to reject stale edits. Save progress includes an operation ID and stage. A timeout may leave the outcome unknown: query get_bridge_status with the scriptId and operationId from the error before retrying. The extension enforces a 90-second save deadline and cancels work that has not reached persistence. A storage write already submitted cannot be recalled; its commit receipt resolves that uncertainty. For a script that uses CM_decisions, scriptDecisions in the result says whether its Script Decisions provider stays chosen for the new code, and if not, why and what to do. NOTE: You cannot overwrite a shared/subscribed script — they are read-only. If you need to edit a shared script, first call import_script with fork:true (creates an editable independent copy), then export to that copy's scriptId.
 
     Reminder for new UserScripts: Prefer named functions in an IIFE; preserve valid imported source, \`// @namespace https://customaise.com\`, and standard directives (@name, @match, @grant).
-    Reminder for AgentScripts: MUST use \`// ==AgentScript==\` block, MUST explicitly declare tools via \`// @webmcp <toolName> <permission>\` (e.g. \`// @webmcp my_tool prompt\`). Permissions: allow (autonomous), prompt (interactive), deny (blocked). Prefer \`prompt\`: in a script you write, \`allow\` resolves as \`prompt\` before user grants are applied; a saved Allow rule or user-enabled Full access can permit it. Prefer named top-level functions and top-level tool registration; IIFEs are supported. CAN use GM_* APIs for persistence, networking, and observability alongside \`document.modelContext.registerTool()\`.`, inputSchema: z.object({
+    Reminder for AgentScripts: MUST use \`// ==AgentScript==\` block, MUST explicitly declare tools via \`// @webmcp <toolName> <permission>\` (e.g. \`// @webmcp my_tool prompt\`). Permissions: allow (autonomous), prompt (interactive), deny (blocked). Prefer \`prompt\`: in a script you write, \`allow\` resolves as \`prompt\` before user grants are applied; a saved Allow rule or user-enabled Full access can permit it. Prefer named top-level functions and top-level tool registration; IIFEs are supported. CAN use GM_* APIs for persistence, networking, and observability alongside \`document.modelContext.registerTool()\`.`, inputSchema: z.strictObject({
               filePath: z.string().describe('Local file path containing the userscript source code'),
               scriptId: z.string().optional().describe('ID of an existing script to update. Omit to create a new script.'),
               expectedCodeHash: z.string().regex(/^[a-f0-9]{64}$/).optional().describe('SHA-256 from import_script. Reject the save if the installed source has changed since that read.')
@@ -391,7 +391,7 @@ IMPORTANT: Save files inside your current workspace or project directory (e.g., 
 
 
 
-  server.registerTool('delete_script', { description: 'Permanently delete a script (UserScript or AgentScript) from Customaise. This action cannot be undone. A script\'s remotes (CM_remote) end with it and their links stop working: the result says how many in remotesEnded, so tell the user. NOTE: Shared/subscribed scripts cannot be deleted via MCP — the user must unsubscribe from the extension UI. Forks created via import_script(fork:true) are owned scripts and CAN be deleted via MCP.', inputSchema: z.object({
+  server.registerTool('delete_script', { description: 'Permanently delete a script (UserScript or AgentScript) from Customaise. This action cannot be undone. A script\'s remotes (CM_remote) end with it and their links stop working: the result says how many in remotesEnded, so tell the user. NOTE: Shared/subscribed scripts cannot be deleted via MCP — the user must unsubscribe from the extension UI. Forks created via import_script(fork:true) are owned scripts and CAN be deleted via MCP.', inputSchema: z.strictObject({
               scriptId: z.string().describe('The ID of the script to delete')
             }), annotations: { title: 'Delete script', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } }, async ({ scriptId }) => {
               const result = await bridge.dispatchTool('delete_script', { scriptId });
@@ -404,7 +404,7 @@ IMPORTANT: Save files inside your current workspace or project directory (e.g., 
               };
             });
 
-  server.registerTool('toggle_script', { description: 'Enable or disable a userscript. Disabled scripts are not injected into matching pages. Use this to temporarily turn off a script without deleting it.', inputSchema: z.object({
+  server.registerTool('toggle_script', { description: 'Enable or disable a userscript. Disabled scripts are not injected into matching pages. Use this to temporarily turn off a script without deleting it.', inputSchema: z.strictObject({
               scriptId: z.string().describe('The ID of the script to enable/disable'),
               enabled: z.boolean().describe('true to enable, false to disable')
             }), annotations: { title: 'Toggle script', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ scriptId, enabled }) => {
@@ -455,7 +455,7 @@ IMPORTANT: Save files inside your current workspace or project directory (e.g., 
     }
   }
 
-  server.registerTool('get_script_decisions', { description: `Read Script Decisions on this device: the typed decisions scripts make through @grant CM_decisions. Returns whether agents may manage it (agentAccess.scriptDecisions; the person turns it on under Full access in Customaise Settings, Agent permissions), sign-in and plan (Power User is required), whether this device is allowed (deviceEnabled) or paused (locallyPaused), which provider keys are saved, and every script that uses CM_decisions or has a provider: its provider (jev, openai-decisions, gemini-decisions or null), supported (the providers that can answer at least one of its question lists; choose among these) and state, one of ready, off, choose_again (its code or this device changed since the provider was chosen; reason says which), paused (pausedReason loop_repeat or loop_runaway) or invalid (issue). chosenByAgent marks a provider an agent chose. With scriptId it also returns that script's question lists (sets: hash, enabled, questions, and providers, the ones that answer that list; under another provider it stays Off), the problems found in its code (issues, with line numbers) and today's decisions on this device (rowsToday). Use it before set_script_decisions, which names question lists by these hashes, and after export_script to check a script's provider. Reads only; nothing is sent to a provider. Needs extension 1.4.0 or later.`, inputSchema: z.object({
+  server.registerTool('get_script_decisions', { description: `Read Script Decisions on this device: the typed decisions scripts make through @grant CM_decisions. Returns whether agents may manage it (agentAccess.scriptDecisions; the person turns it on under Full access in Customaise Settings, Agent permissions), sign-in and plan (Power User is required), whether this device is allowed (deviceEnabled) or paused (locallyPaused), which provider keys are saved (keySaved) and whether the provider refused one the last time it was used (keyRejected), and every script that uses CM_decisions or has a provider: its provider (jev, openai-decisions, gemini-decisions or null), supported (the providers that can answer at least one of its question lists; choose among these) and state, one of ready (a provider is chosen and its key is usable; calls also need deviceEnabled, not locallyPaused, and the script enabled), off, choose_again (its code or this device changed since the provider was chosen; reason says which), key_unavailable (no usable key is saved for its provider), key_rejected (the provider refused the saved key the last time it was used: calls fail with unauthorized until the person saves a new key or the provider accepts this one again), paused (pausedReason loop_repeat or loop_runaway; a paused script with a key state reads as the key state and keeps pausedReason) or invalid (issue). Only the person can save a key, on their account page: tell them which provider needs one. key_unavailable, key_rejected and keyRejected need extension 1.7.1; before it such a script reads ready. chosenByAgent marks a provider an agent chose. With scriptId it also returns that script's question lists (sets: hash, enabled, questions, and providers, the ones that answer that list; under another provider it stays Off), the problems found in its code (issues, with line numbers) and today's decisions on this device (rowsToday). Use it before set_script_decisions, which names question lists by these hashes, and after export_script to check a script's provider. Reads only; nothing is sent to a provider. Needs extension 1.4.0 or later.`, inputSchema: z.strictObject({
               scriptId: z.string().min(1).max(128).optional().describe('A script ID from list_scripts. Omit to list every script that uses CM_decisions or has a provider.')
             }), annotations: { title: 'Get Script Decisions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ scriptId }) => {
               const result = await dispatchNeedingExtension('get_script_decisions', scriptId === undefined ? {} : { scriptId }, SCRIPT_DECISIONS_MIN_EXTENSION);
@@ -467,7 +467,7 @@ IMPORTANT: Save files inside your current workspace or project directory (e.g., 
 
   server.registerTool('set_script_decisions', { description: `Choose the Script Decisions provider for one script on this device: jev, openai-decisions (OpenAI Decisions API), gemini-decisions (Gemini Decisions API), or off. Once a provider is chosen, the script's CM_decisions calls run without asking and are billed to the person's saved key for that provider, so choose one only when the person wants it. sets switches On exactly the question lists it names, by the hashes get_script_decisions returns for this scriptId, and every other list Off. Without sets, unchanged code keeps its On/Off choices and changed code switches every list On. Choosing a provider again also resumes a script the loop guard paused for repeating the same input (pausedReason loop_repeat).
 
-Choosing a provider needs the person to have turned on Script Decisions under Full access in Customaise Settings, Agent permissions; only they can, in the extension. Switching a script off is always allowed. These stay with the person: provider keys, this device's Allow Script Decisions switch, daily limits, pausing this device, a script paused for a runaway loop (loop_runaway), and scripts shared with them. When the error type is person_required, tell the person the next step the message names and do not retry. Other refusals carry type rejected, not_found, auth_required or invalid_argument, with the precise reason in code. After service_unavailable or a timeout the outcome is uncertain: read the state with get_script_decisions before trying again. Returns the script's state as get_script_decisions does for one script. Needs extension 1.4.0 or later.`, inputSchema: z.object({
+Choosing a provider needs the person to have turned on Script Decisions under Full access in Customaise Settings, Agent permissions; only they can, in the extension. Switching a script off is always allowed. These stay with the person: provider keys, this device's Allow Script Decisions switch, daily limits, pausing this device, and a script paused for a runaway loop (loop_runaway). A script shared with the person counts as theirs here: its provider is its settings, not its code (extension 1.7.1). When the error type is person_required, tell the person the next step the message names and do not retry. Other refusals carry type rejected, not_found, auth_required or invalid_argument, with the precise reason in code. After service_unavailable or a timeout the outcome is uncertain: read the state with get_script_decisions before trying again. Returns the script's state as get_script_decisions does for one script. Needs extension 1.4.0 or later.`, inputSchema: z.strictObject({
               scriptId: z.string().min(1).max(128).describe('The script ID, from list_scripts or get_script_decisions.'),
               provider: z.enum(['jev', 'openai-decisions', 'gemini-decisions', 'off']).describe('jev, openai-decisions (OpenAI Decisions API), gemini-decisions (Gemini Decisions API), or off to switch the script provider off.'),
               sets: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(200).optional().describe('Hashes of the question lists to switch On, from get_script_decisions with this scriptId; every other list goes Off. Only with a provider. Omit to keep the current choices for unchanged code.')
@@ -492,7 +492,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
   // bloating the AI agent's context window. Files are overwritten on
   // each call so the agent always has the freshest snapshot.
 
-  server.registerTool('get_page_context', { description: 'Get a DOM snapshot of the current page including URL, title, page structure, and visible elements. Use this to understand the page layout before writing userscripts that manipulate it. WRITES A FILE by default: the full snapshot goes to .customaise/page-context.json in your workspace and this call returns a summary plus the path, so a large page does not fill your context window. Read the file with view_file or grep_search. If you have no filesystem tool, pass output: "inline" to get the whole snapshot in the response and write nothing to disk.', inputSchema: z.object({
+  server.registerTool('get_page_context', { description: 'Get a DOM snapshot of the current page including URL, title, page structure, and visible elements. Use this to understand the page layout before writing userscripts that manipulate it. WRITES A FILE by default: the full snapshot goes to .customaise/page-context.json in your workspace and this call returns a summary plus the path, so a large page does not fill your context window. Read the file with view_file or grep_search. If you have no filesystem tool, pass output: "inline" to get the whole snapshot in the response and write nothing to disk.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to inspect. Defaults to the active tab.'),
               output: z.enum(['auto', 'file', 'inline']).optional().describe(outputParamDescription('.customaise/ in your workspace'))
             }), annotations: { title: 'Get page context', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true } }, async ({ tabId, output }) => {
@@ -606,7 +606,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('get_console_context', { description: 'Get console logs from the browser, including errors, warnings, and userscript GM_log output. Use after reload_tab to check for script runtime errors. WRITES A FILE by default: the full log data goes to .customaise/console-context.json in your workspace and this call returns counts plus the path. Read the file with view_file or grep_search. If you have no filesystem tool, pass output: "inline" to get the whole log in the response and write nothing to disk.', inputSchema: z.object({
+  server.registerTool('get_console_context', { description: 'Get console logs from the browser, including errors, warnings, and userscript GM_log output. Use after reload_tab to check for script runtime errors. WRITES A FILE by default: the full log data goes to .customaise/console-context.json in your workspace and this call returns counts plus the path. Read the file with view_file or grep_search. If you have no filesystem tool, pass output: "inline" to get the whole log in the response and write nothing to disk.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to get logs from. Defaults to the active tab.'),
               level: z.enum(['all', 'error', 'warn', 'info', 'debug']).optional().describe('Filter by log level. Default: all'),
               output: z.enum(['auto', 'file', 'inline']).optional().describe(outputParamDescription('.customaise/ in your workspace'))
@@ -716,7 +716,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('list_tabs', { description: 'List all open browser tabs with their IDs, URLs, titles, and active status. Use to find a specific tab ID for other tools like reload_tab or take_screenshot.', inputSchema: z.object({}), annotations: { title: 'List tabs', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } }, async () => {
+  server.registerTool('list_tabs', { description: 'List all open browser tabs with their IDs, URLs, titles, and active status. Use to find a specific tab ID for other tools like reload_tab or take_screenshot.', inputSchema: z.strictObject({}), annotations: { title: 'List tabs', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } }, async () => {
               const result = await bridge.dispatchTool('list_tabs', {});
               return {
                 structuredContent: asStructuredContent(result),
@@ -727,7 +727,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('open_tab', { description: 'Open a new browser tab with the specified URL. Defaults to opening in the background so the user is not snatched away from the tab they are currently viewing. Returns the new tab ID.', inputSchema: z.object({
+  server.registerTool('open_tab', { description: 'Open a new browser tab with the specified URL. Defaults to opening in the background so the user is not snatched away from the tab they are currently viewing. Returns the new tab ID.', inputSchema: z.strictObject({
               url: z.string().describe('The URL to open in the new tab'),
               active: z.boolean().optional().describe('Whether the new tab should become the active tab. Defaults to false (opens in background). Set to true only when the agent genuinely needs the new tab brought to focus.')
             }), annotations: { title: 'Open tab', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } }, async ({ url, active }) => {
@@ -741,7 +741,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('close_tab', { description: 'Close a specific browser tab. Defaults to the active tab if no tabId is provided.', inputSchema: z.object({
+  server.registerTool('close_tab', { description: 'Close a specific browser tab. Defaults to the active tab if no tabId is provided.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('The ID of the tab to close')
             }), annotations: { title: 'Close tab', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } }, async ({ tabId }) => {
               const result = await bridge.dispatchTool('close_tab', { tabId });
@@ -754,7 +754,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('focus_tab', { description: 'Bring a specific browser tab to the front and make it active.', inputSchema: z.object({
+  server.registerTool('focus_tab', { description: 'Bring a specific browser tab to the front and make it active.', inputSchema: z.strictObject({
               tabId: z.number().describe('The ID of the tab to focus')
             }), annotations: { title: 'Focus tab', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ tabId }) => {
               const result = await bridge.dispatchTool('focus_tab', { tabId });
@@ -767,7 +767,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('reload_tab', { description: 'Reload a browser tab to re-inject updated userscripts. Use after export_script to see the effect of your changes. Waits for the page to fully load before returning. If the tab has AgentScript (WebMCP) tools registered, automatically waits for them to re-register before returning.', inputSchema: z.object({
+  server.registerTool('reload_tab', { description: 'Reload a browser tab to re-inject updated userscripts. Use after export_script to see the effect of your changes. Waits for the page to fully load before returning. If the tab has AgentScript (WebMCP) tools registered, automatically waits for them to re-register before returning.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to reload. Defaults to the active tab.')
             }), annotations: { title: 'Reload tab', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true } }, async ({ tabId }) => {
               // The bridge handler auto-detects WebMCP tabs and waits event-driven.
@@ -792,7 +792,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('take_screenshot', { description: 'Capture a screenshot of a browser tab without stealing focus from the user. Defaults to the visible viewport. Set fullPage: true to capture the entire scrollable page as one tall image. WRITES A FILE by default: the PNG is saved to filePath, or to an auto-generated path in the system temp directory when filePath is omitted, and this call returns that path rather than the image. If you have no filesystem tool, pass output: "inline" and the image is attached to this response instead, with nothing written to disk. For background tabs and full-page captures, Chrome briefly displays its standard yellow developer-tools notice at the top of the target tab during capture; it clears automatically when capture completes (typically under one second).', inputSchema: z.object({
+  server.registerTool('take_screenshot', { description: 'Capture a screenshot of a browser tab without stealing focus from the user. Defaults to the visible viewport. Set fullPage: true to capture the entire scrollable page as one tall image. WRITES A FILE by default: the PNG is saved to filePath, or to an auto-generated path in the system temp directory when filePath is omitted, and this call returns that path rather than the image. If you have no filesystem tool, pass output: "inline" and the image is attached to this response instead, with nothing written to disk. For background tabs and full-page captures, Chrome briefly displays its standard yellow developer-tools notice at the top of the target tab during capture; it clears automatically when capture completes (typically under one second).', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to screenshot. Defaults to the active tab.'),
               filePath: z.string().optional().describe('Local file path to save the screenshot. Auto-generates a temp path if omitted. Ignored when output is "inline".'),
               fullPage: z.boolean().optional().describe('If true, capture the entire scrollable page (single tall PNG). If false or omitted, capture the visible viewport only.'),
@@ -892,7 +892,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('toggle_ui', { description: 'Show or hide the Customaise UI overlay on the active tab. Use this to make the Customaise interface visible or dismiss it — AI agents cannot click the extension icon directly. Optionally specify which panel to open.', inputSchema: z.object({
+  server.registerTool('toggle_ui', { description: 'Show or hide the Customaise UI overlay on the active tab. Use this to make the Customaise interface visible or dismiss it — AI agents cannot click the extension icon directly. Optionally specify which panel to open.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to toggle UI on. Defaults to the active tab.'),
               panel: z.string().optional().describe('Panel to open: "scripts", "chat", "settings"')
             }), annotations: { title: 'Toggle UI', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ tabId, panel }) => {
@@ -907,7 +907,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
             });
 
 
-  server.registerTool('list_webmcp_tools', { description: 'List all WebMCP tools currently registered by AgentScripts for a specific browser tab. Use this to verify that an exported AgentScript is correctly registering its tools on the target page. Each entry carries a `permission` field (allow / prompt / deny) telling you what will happen BEFORE you call it: `prompt` blocks on an in-browser consent modal for up to 5 minutes, `deny` fails immediately. Read it and tell the user which calls will need their approval, rather than discovering it mid-run.', inputSchema: z.object({
+  server.registerTool('list_webmcp_tools', { description: 'List all WebMCP tools currently registered by AgentScripts for a specific browser tab. Use this to verify that an exported AgentScript is correctly registering its tools on the target page. Each entry carries a `permission` field (allow / prompt / deny) telling you what will happen BEFORE you call it: `prompt` blocks on an in-browser consent modal for up to 5 minutes, `deny` fails immediately. Read it and tell the user which calls will need their approval, rather than discovering it mid-run.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to query. Defaults to the active tab.')
             }), annotations: { title: 'List WebMCP tools', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } }, async ({ tabId }) => {
               const result = await bridge.dispatchTool('list_webmcp_tools', { tabId });
@@ -928,7 +928,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('get_bridge_status', { description: `Report the bridge's own state: whether the extension is attached and which build of it is answering (systemStatus.extensionVersion and extensionBuildHash), the plan tier, whether you are signed in, whether remote approvals are enabled, the browser's agent permissions (agentPermissions: Full access, and scriptDecisions, whether agents may choose Script Decisions providers), and how much of the MCP cap is left today and this week. Costs NO cap units. Without scriptId it reads cached bridge state; with scriptId it queries the browser for the latest save status and durable commit receipt. After a timeout, inspect that status before retrying. Unknown means no retained proof, not proof of failure. Check this before a long run so you find out you have three calls left now rather than mid-task.`, inputSchema: z.object({
+  server.registerTool('get_bridge_status', { description: `Report the bridge's own state: whether the extension is attached and which build of it is answering (systemStatus.extensionVersion and extensionBuildHash), the plan tier, whether you are signed in, whether remote approvals are enabled, the browser's agent permissions (agentPermissions: Full access, and scriptDecisions, whether agents may choose Script Decisions providers), and how much of the MCP cap is left today and this week. Costs NO cap units. Without scriptId it reads cached bridge state; with scriptId it queries the browser for the latest save status and durable commit receipt. After a timeout, inspect that status before retrying. Unknown means no retained proof, not proof of failure. Check this before a long run so you find out you have three calls left now rather than mid-task.`, inputSchema: z.strictObject({
               scriptId: z.string().min(1).max(256).optional().describe('Optionally inspect the latest save for this script; reads the browser without spending a cap unit.'),
               operationId: z.string().min(1).max(128).optional().describe('Save operation ID from export progress or a timeout. Requires scriptId.')
             }), annotations: { title: 'Bridge status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ scriptId, operationId }) => {
@@ -943,7 +943,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
             });
 
 
-  server.registerTool('call_webmcp_tool', { description: 'Execute a registered WebMCP tool directly on the target browser tab. If the tool is interactive (trust level), the user will be natively prompted by CustomAIse to approve the execution before it returns. Approval can take minutes when the user is away from the browser (remote approvals on a phone). This server sends progress notifications while it waits, so a client that resets its timeout on progress will wait with it. A client that caps tool calls at a fixed 60 seconds regardless will report this call as failed while the user can still approve it and the tool can still run; if that happens, do not blindly re-issue a call with side effects. Check the outcome first with a read-only tool or the page itself. A client that supports MCP Tasks is answered with a task while the person decides: the approval is with them and the result reaches you when they have decided, so do not call the tool again meanwhile. A result over 64 KB WRITES A FILE by default: the whole result goes to .customaise/tool-results/ in your workspace, which keeps the newest 20, and this call returns the path with the result\'s small values. If you have no filesystem tool, pass output: "inline" to get it in the response with long lists shortened instead. When the result carries the link of a remote (Script Remotes), it also has __remotes: which remote it is, whether it hands data back to you, and next, what to do with the link.', inputSchema: z.object({
+  server.registerTool('call_webmcp_tool', { description: 'Execute a registered WebMCP tool directly on the target browser tab. If the tool is interactive (trust level), the user will be natively prompted by CustomAIse to approve the execution before it returns. Approval can take minutes when the user is away from the browser (remote approvals on a phone). This server sends progress notifications while it waits, so a client that resets its timeout on progress will wait with it. A client that caps tool calls at a fixed 60 seconds regardless will report this call as failed while the user can still approve it and the tool can still run; if that happens, do not blindly re-issue a call with side effects. Check the outcome first with a read-only tool or the page itself. A client that supports MCP Tasks is answered with a task while the person decides: the approval is with them and the result reaches you when they have decided, so do not call the tool again meanwhile. A result over 64 KB WRITES A FILE by default: the whole result goes to .customaise/tool-results/ in your workspace, which keeps the newest 20, and this call returns the path with the result\'s small values. If you have no filesystem tool, pass output: "inline" to get it in the response with long lists shortened instead. When the result carries the link of a remote (Script Remotes), it also has __remotes: which remote it is, whether it hands data back to you, and next, what to do with the link.', inputSchema: z.strictObject({
               tabId: z.number().optional().describe('Tab ID to execute on. Defaults to active tab.'),
               toolName: z.string().describe('The EXACT name of the WebMCP tool to invoke'),
               toolArgs: z.record(z.string(), z.any()).optional().describe('JSON object of arguments for the tool'),
@@ -1025,7 +1025,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
 
   // ─── File Sync ──────────────────────────────────────────────────────
 
-  server.registerTool('sync_scripts', { description: 'Bulk export all your own scripts from Customaise to a local directory as individual .user.js or .agent.js files. WRITES MANY FILES and OVERWRITES existing ones: a local file whose name matches a script is replaced by the copy held in Customaise, so unexported local edits in that directory are lost. Creates a .customaise-manifest.json mapping filenames to script IDs. Shared/subscribed scripts are excluded (they are read-only). Use this to set up a local workspace for editing scripts with your IDE.', inputSchema: z.object({
+  server.registerTool('sync_scripts', { description: 'Bulk export all your own scripts from Customaise to a local directory as individual .user.js or .agent.js files. WRITES MANY FILES and OVERWRITES existing ones: a local file whose name matches a script is replaced by the copy held in Customaise, so unexported local edits in that directory are lost. Creates a .customaise-manifest.json mapping filenames to script IDs. Shared/subscribed scripts are excluded (they are read-only). Use this to set up a local workspace for editing scripts with your IDE.', inputSchema: z.strictObject({
               directory: z.string().describe('Local directory to export scripts to (e.g., ./customaise-scripts/)')
             }), annotations: { title: 'Sync scripts to workspace', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } }, async ({ directory }) => {
               // Get all scripts with code
@@ -1109,7 +1109,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
 
   // ─── DOM Selection Bridge ──────────────────────────────────────────
 
-  server.registerTool('get_selected_elements', { description: 'Get DOM elements that the user has visually selected in the browser for a specific script. Returns each selection\'s stable, tiered selectors, element context, and user comments. Returns the selections in this response, so it needs no filesystem access. WRITES FILES only when you pass writeFiles: true, which saves .dom.md context files under the directory you name. Use CM_findElement with the domId for precise targeting in scripts. When MCP is connected, .dom.md context files and screenshots are automatically pushed to the workspace (.customaise/dom-context/<script-name>/) in real-time as the user selects elements. Use this tool to retrieve selections if the auto-pushed files are missing or to get the raw JSON data.', inputSchema: z.object({
+  server.registerTool('get_selected_elements', { description: 'Get DOM elements that the user has visually selected in the browser for a specific script. Returns each selection\'s stable, tiered selectors, element context, and user comments. Returns the selections in this response, so it needs no filesystem access. WRITES FILES only when you pass writeFiles: true, which saves .dom.md context files under the directory you name. Use CM_findElement with the domId for precise targeting in scripts. When MCP is connected, .dom.md context files and screenshots are automatically pushed to the workspace (.customaise/dom-context/<script-name>/) in real-time as the user selects elements. Use this tool to retrieve selections if the auto-pushed files are missing or to get the raw JSON data.', inputSchema: z.strictObject({
               scriptId: z.string().optional().describe('Script ID to get selections for. Omit to get all scripts\' selections.'),
               writeFiles: z.boolean().optional().describe('If true, writes .dom.md context files to the workspace directory. Default: false.'),
               directory: z.string().optional().describe('Workspace directory for .dom.md files. Required if writeFiles is true.')
@@ -1283,7 +1283,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
     return match ? match[1] : null;
   };
 
-  server.registerTool('list_handovers', { description: 'List what the user has handed to you from a script\'s remote (the page a script made for their other device with CM_remote). Takes nothing: use wait_for_handover to take the next item. Each item has id, at, script, site, tabId, remote ({ id, name, title }: the remote it came from, as list_remotes names it), use (the script\'s tool to call with it, or null), data, and taken (another call already took it and has not finished it).', inputSchema: z.object({}), annotations: { title: 'List hand-overs', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async () => {
+  server.registerTool('list_handovers', { description: 'List what the user has handed to you from a script\'s remote (the page a script made for their other device with CM_remote). Takes nothing: use wait_for_handover to take the next item. Each item has id, at, script, site, tabId, remote ({ id, name, title }: the remote it came from, as list_remotes names it), use (the script\'s tool to call with it, or null), data, and taken (another call already took it and has not finished it).', inputSchema: z.strictObject({}), annotations: { title: 'List hand-overs', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async () => {
               const result = await dispatchNeedingExtension('list_handovers', {}, INBOX_MIN_EXTENSION);
               return {
                 structuredContent: asStructuredContent(result),
@@ -1291,7 +1291,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('wait_for_handover', { description: 'Wait for the user to hand you something from a script\'s remote, and take it. Call this right after you give the user the link of a remote that hands over (the script\'s tool says so): it returns { item } the moment they tap, or { waiting: true } after `seconds` with nothing; then call it again for as long as you would wait for them. Pass `remote`, so you take only what the remote you sent hands over and never another agent\'s, and `as`, so the user\'s remote can say which agent has it. An item you take is yours until you call finish_handover; unfinished, it is offered again after 10 minutes. ' + HANDOVER_NEXT, inputSchema: z.object({
+  server.registerTool('wait_for_handover', { description: 'Wait for the user to hand you something from a script\'s remote, and take it. Call this right after you give the user the link of a remote that hands over (the script\'s tool says so): it returns { item } the moment they tap, or { waiting: true } after `seconds` with nothing; then call it again for as long as you would wait for them. Pass `remote`, so you take only what the remote you sent hands over and never another agent\'s, and `as`, so the user\'s remote can say which agent has it. An item you take is yours until you call finish_handover; unfinished, it is offered again after 10 minutes. ' + HANDOVER_NEXT, inputSchema: z.strictObject({
               seconds: z.number().optional().describe('How long to wait, 1 to 50. Default 50.'),
               remote: z.string().optional().describe('The remote to wait for: its id, or the link you gave the user. Omit to take from any remote.'),
               as: z.string().optional().describe('Your name as the user knows you, for example "Claude Code". Their remote shows it once you have the item. Up to 40 characters.')
@@ -1334,7 +1334,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               }
             });
 
-  server.registerTool('finish_handover', { description: 'Mark a hand-over finished, so it is never offered again. Call it once you have acted on an item from wait_for_handover: the user\'s remote then says you have finished. If you could not do what it asked, pass failed with the reason in a few words for the user (for example "Nobody is signed in to Tesco in that browser"): their remote shows it, and the item is closed. Never call it without failed for something you did not do, and never leave an item you cannot do.', inputSchema: z.object({
+  server.registerTool('finish_handover', { description: 'Mark a hand-over finished, so it is never offered again. Call it once you have acted on an item from wait_for_handover: the user\'s remote then says you have finished. If you could not do what it asked, pass failed with the reason in a few words for the user (for example "Nobody is signed in to Tesco in that browser"): their remote shows it, and the item is closed. Never call it without failed for something you did not do, and never leave an item you cannot do.', inputSchema: z.strictObject({
               id: z.string().describe('The item\'s id, as wait_for_handover or list_handovers gave it'),
               failed: z.string().max(200).optional().describe('Only when you could not do it: why, in one short sentence for the user. Their remote shows it.')
             }), annotations: { title: 'Finish a hand-over', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ id, failed }) => {
@@ -1351,7 +1351,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
   // one its script no longer opens, stays live and unseen for 30 days
   // otherwise, and the only way to end it was a tool the script happened to
   // offer, or deleting the whole script.
-  server.registerTool('list_remotes', { description: 'List the remotes that scripts have made for the user\'s other device with CM_remote (Script Remotes), for every script or for one. A remote is a page a script wrote: the user opens its link on their phone, and its buttons run the script\'s tools in the signed-in tab. Each has scriptId, script, name, id, url (its link: give it to the user whole, including everything after #), title, site, tools, handsOver and revision. A remote keeps one link for its life, and its script changes it in place by opening it again under the same name. Use this to find a remote\'s link again, or to find one its script no longer opens (for example after you renamed it), which end_remote ends.', inputSchema: z.object({
+  server.registerTool('list_remotes', { description: 'List the remotes that scripts have made for the user\'s other device with CM_remote (Script Remotes), for every script or for one. A remote is a page a script wrote: the user opens its link on their phone, and its buttons run the script\'s tools in the signed-in tab. Each has scriptId, script, name, id, url (its link: give it to the user whole, including everything after #), title, site, tools, handsOver and revision. A remote keeps one link for its life, and its script changes it in place by opening it again under the same name. Use this to find a remote\'s link again, or to find one its script no longer opens (for example after you renamed it), which end_remote ends.', inputSchema: z.strictObject({
               scriptId: z.string().optional().describe('Only this script\'s remotes. Omit for every script\'s.')
             }), annotations: { title: 'List remotes', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }, async ({ scriptId }) => {
               const result = await dispatchNeedingExtension('list_remotes', scriptId === undefined ? {} : { scriptId }, INBOX_MIN_EXTENSION);
@@ -1361,7 +1361,7 @@ Choosing a provider needs the person to have turned on Script Decisions under Fu
               };
             });
 
-  server.registerTool('end_remote', { description: 'End one remote. Its link stops working on every device at once and cannot be brought back: the next CM_remote.open under that name makes a new remote with a new link, which the user must be given again. Use it for a remote its script no longer opens, or when the user asks. Never end a remote to change it: a script changes its remote in place by opening it again, and the user keeps their link. Deleting a script ends all of its remotes; this ends one.', inputSchema: z.object({
+  server.registerTool('end_remote', { description: 'End one remote. Its link stops working on every device at once and cannot be brought back: the next CM_remote.open under that name makes a new remote with a new link, which the user must be given again. Use it for a remote its script no longer opens, or when the user asks. Never end a remote to change it: a script changes its remote in place by opening it again, and the user keeps their link. Deleting a script ends all of its remotes; this ends one.', inputSchema: z.strictObject({
               remote: z.string().describe('The remote to end: its id as list_remotes gives it, or its link')
             }), annotations: { title: 'End a remote', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } }, async ({ remote }) => {
               const id = remotePageId(remote);

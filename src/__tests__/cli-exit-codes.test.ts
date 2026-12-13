@@ -43,6 +43,7 @@ describe('exitCodeForErrorType', () => {
     assert.equal(exitCodeForErrorType('person_required'), EXIT.DENIED);
     // The outcome could not be confirmed: read the state again, do not repeat.
     assert.equal(exitCodeForErrorType('service_unavailable'), EXIT.UNAVAILABLE);
+    assert.equal(exitCodeForErrorType('entitlement_unavailable'), EXIT.UNAVAILABLE);
   });
 
   it('keeps a denial and a timeout distinct', () => {

@@ -34,7 +34,7 @@ const SRC = findSrcDir();
 function toolSchemas(): Map<string, { keys: Set<string>; required: Set<string> }> {
   const src = readFileSync(join(SRC, 'server.ts'), 'utf8');
   const out = new Map<string, { keys: Set<string>; required: Set<string> }>();
-  const re = /registerTool\('([a-z_]+)'[\s\S]*?inputSchema:\s*z\.object\(\{([\s\S]*?)\}\)\s*,\s*annotations/g;
+  const re = /registerTool\('([a-z_]+)'[\s\S]*?inputSchema:\s*z\.(?:strictObject|object)\(\{([\s\S]*?)\}\)\s*,\s*annotations/g;
   for (let m = re.exec(src); m; m = re.exec(src)) {
     const body = m[2];
     const keys = new Set<string>();

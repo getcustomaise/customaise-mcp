@@ -101,7 +101,7 @@ describe('the CLI can reach what the server publishes', () => {
     for (const command of ['resources', 'resource']) {
       assert.match(
         src,
-        new RegExp(`\\{ command: '${command}',`),
+        new RegExp(`\\{ command: '${command}[ ']`),
         `\`${command}\` is dispatchable but absent from the schema table, so an agent asking the CLI what it can do is told wrong`,
       );
     }
@@ -112,7 +112,7 @@ describe('the CLI can reach what the server publishes', () => {
     // `skill` prints what every job needs and names the rest, as a client
     // that speaks Skills over MCP reads it.
     const src = cli();
-    for (const command of ['skills', 'skill']) assert.match(src, new RegExp(`\\{ command: '${command}',`));
+    for (const command of ['skills', 'skill']) assert.match(src, new RegExp(`\\{ command: '${command}[ ']`));
     assert.match(src, /case 'skills':\s+case 'skill': \{[\s\S]{0,400}new SkillsClient\(client\)/);
     assert.match(src, /customaise skills\s+the handbooks/);
     assert.match(src, /customaise skill <name> \[file\]/);

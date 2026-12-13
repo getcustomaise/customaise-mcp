@@ -304,13 +304,17 @@ Give the user \`url\` whole, including everything after \`#\`: that part is the 
 
 **When a remote is changed while the user has it open,** Customaise shows the new one in its place and says "Updated just now" in its bar. What the page saved with \`customaise.save\` is handed to the new page as \`customaise.saved\`, so read it without assuming its shape: an older version of your page wrote it. A call under way finishes, and its answer reaches the new page through \`customaise.onResumed\`.
 
-**The script's other calls.** \`CM_remote.list()\` resolves with this script's remotes in this browser, each \`{ name, id, url, title, site, tools, handsOver, revision }\`: use it to give the user a link again without changing anything. \`CM_remote.close(name)\` ends a remote (\`main\` when no name is given) and resolves with \`{ closed: true }\`, or \`{ closed: false }\` when there was none. A script sees and closes only its own remotes.
+**Bringing a remote up to date by itself.** \`CM_remote.update(request)\` takes what \`open\` takes and changes the remote of that name only while it is live: it never makes one, and rejects with \`no_remote\` when the user ended it or it was never made. It resolves as \`open\` does. Call it where the script brings its remote up to date without being asked, as it starts in a tab for example, so that a remote the user ended stays ended; call \`open\` where the user or the agent asks for the remote. Extensions up to 1.7.0 have no \`update\`: check \`typeof CM_remote.update === 'function'\` first, and where it is missing leave the remote as it is.
+
+**The script's other calls.** \`CM_remote.list()\` resolves with this script's remotes in this browser, each \`{ name, id, url, title, site, tools, handsOver, revision }\`: use it to give the user a link again without changing anything. It rejects with \`connection_uncertain\` when Customaise could not check with its server, since it cannot tell then which remotes the user ended. \`CM_remote.close(name)\` ends a remote (\`main\` when no name is given) and resolves with \`{ closed: true }\`, or \`{ closed: false }\` when there was none. A script sees and closes only its own remotes.
 
 **How a remote ends.** When the user ends it (on the remote itself, on their account page under Your Devices, or in the script's Quick Actions in Customaise), when the script closes it, when you end it with \`end_remote\`, when the script is deleted, or 30 days after it was last used: a view of it, a call from it or a change to it counts as use. A remote that has ended is ended: the next \`open\` under that name makes a new remote with a new link, and \`created\` is true. One browser can have 20 remotes at once.
 
 **Seeing and ending remotes yourself (you, the agent).** \`list_remotes\` (command line: \`customaise remotes\`) lists the remotes of every script in the user's browser, or of one with \`scriptId\` (\`--script ID\`): each has \`scriptId\`, \`script\`, and what \`CM_remote.list\` gives, the link included. \`end_remote\` with \`remote\` set to a remote's id or link (command line: \`customaise remotes end <id>\`) ends that one remote for good. Use them to give the user a link again, and to clear up after yourself: when you rename a remote, or take its \`open\` out of the script, the old one stays live under its old link until you end it. Never end a remote to change it. Opening it again under the same name changes it in place and the user keeps their link; ending it throws that link away.
 
-**Where a call runs.** A remote belongs to the script, the browser and the site (the origin: \`https://www.example.com\` and \`https://example.com\` are different origins), not to the tab that opened it. A call runs in a tab of that site where the script has registered the tool: the tab that last opened the remote if it can, else the one used most recently. With no such tab the call rejects with \`tab_closed\`, and Customaise offers the user "Open it" above your page: that opens, in the background, the address the remote was last opened from. A script that runs on two sites has a remote of the same name on each.
+**Where a call runs.** A remote belongs to the script, the browser and the site (the origin: \`https://www.example.com\` and \`https://example.com\` are different origins), not to the tab that opened it. A call runs in a tab of that site where the script has registered the tool: a tab whose page opened or updated the remote, and still shows that page, the most recent first; else a tab that opened or updated it and has loaded another page since; else the tab whose address is nearest the one the remote was opened from; else the one used most recently. With no such tab the call rejects with \`tab_closed\`, and Customaise offers the user "Open it" above your page: that opens, in the background, the address the remote was last opened from. A script that runs on two sites has a remote of the same name on each.
+
+**A site where the user has more than one account.** Tabs of two accounts run the same tools, so give each account a remote of its own: a name the script makes once for the account and keeps with its other values, never one made from the address. Call \`update\` with that name as the script starts in each tab, so that every tab of the account serves its remote and no tab of another account does. Have the page name its account in each call, and the tool refuse a call for another account: when no tab of the right account is open, a call goes to a tab of the site, whichever account it shows.
 
 **When a tool takes its tab to another page** (opens an article, goes to the basket), the page that ran the tool is gone, and so are the script's tools until it starts again on the new page. Three things follow:
 
@@ -402,7 +406,7 @@ A fixed action (fill the basket with these choices) should call the tool straigh
 When a tool returns the link of a remote that hands over, give the user the link and then wait:
 
 - **MCP:** \`wait_for_handover\` with \`remote\` (the remote's id) and \`as\` (your own name). It waits \`seconds\`, 1 to 50, 50 unless you say. It returns \`{ item }\` the moment they tap, or \`{ waiting: true }\` after the wait: call it again for as long as you would wait for them.
-- **Command line:** \`customaise inbox wait --remote ID --as "Your Name"\`. It waits 300 seconds unless you pass \`--timeout SEC\` (up to 3600) and prints the item, or \`waiting: true\`.
+- **Command line:** \`customaise inbox wait --remote ID --as "Your Name"\`. It waits 300 seconds unless you pass \`--timeout SEC\` (up to 3600) and prints the item, or \`waiting: true\` with exit code 0, which means nothing was handed over yet: run it again. If your shell stops a command before 300 seconds, pass a \`--timeout\` below its limit, or the wait is cut off and looks like a failure.
 
 With \`remote\` you take only what that remote hands over, never something meant for another agent on the same browser; with \`as\` the user's remote can say which agent has it. \`remote\` and \`--remote\` also accept the whole link: the id is read from it on your own machine, and what follows \`#\` is dropped there and sent nowhere. An item looks like this:
 
@@ -466,7 +470,7 @@ ${SCRIPT_REMOTES_LIMITS.map(([what, limit]) => `| ${what} | ${limit} |`).join('\
 A KB is 1,024, and every limit is the most allowed: a value of exactly that size passes. The page is measured as the UTF-8 bytes of \`html\` (at most 524,288). Everything else is measured on its JSON text: a result (262,144) and a hand-over (49,152) in UTF-8 bytes, a call's arguments (49,152) and a saved value (65,536) in characters. A page's 30 days start again with each use. The 20 pages are those alive at once in one browser, whatever script made them; ending one frees its place. The 60 are every live remote of the account, whichever browser made it. The account's 90 calls a minute and 3,000 a day count the calls of all its remotes together, each over a minute or a day from the first of them. The 60 changes are counted over an hour from the first of them.
 `,
 
-  errors: `## Errors from \`CM_remote.open\`
+  errors: `## Errors from \`CM_remote.open\` and \`update\`
 
 They carry a \`code\` and a \`message\` you can show the user as it is. When \`open\` fails, return the content another way (as text) with the reason.
 
@@ -476,16 +480,17 @@ They carry a \`code\` and a \`message\` you can show the user as it is. When \`o
 | \`remote_approvals_off\` | Remote HITL Approvals is off in the user's account. |
 | \`authentication_required\` | The extension is signed out. (A phone that is signed out is not an error here: the page asks them to sign in.) |
 | \`declaration_required\` | The script lacks \`@grant CM_remote\`. |
-| \`tool_not_registered\` | A name in \`tools\`, or the \`handOver\` tool, is not a tool this script has registered in this tab. |
+| \`tool_not_registered\` | A name in \`tools\`, or the \`handOver\` tool, is not a tool this script has registered in this tab. This also happens in a tab open from before the script last changed (a save, an update, a page included or excluded): reload the tab. |
 | \`page_too_large\` | \`html\` is over 512 KB. |
 | \`open_limit\` | This browser has 20 remotes already. Close one with \`CM_remote.close\`, end one the scripts no longer open with \`end_remote\` (\`list_remotes\` shows them all), or the user ends one on their account page. |
 | \`account_limit\` | The account has 60 remotes across its browsers already, or made 300 new ones in the last day. The user ends one on their account page. |
 | \`change_limit\` | This remote was changed 60 times in the last hour. |
 | \`script_unavailable\` | The script is turned off or removed, or does not run on this page. |
 | \`invalid_request\` | \`title\`, \`html\` or \`tools\` is missing or of the wrong kind, \`tools\` is empty without \`handOver\`, \`handOver\` is not \`true\` or \`{ tool }\`, or \`name\` is not lower-case letters, digits and hyphens. |
+| \`no_remote\` | \`update\` found no live remote of this name: the user ended it, or it was never made. |
 | \`connection_uncertain\` | The remote could not be opened just now. Try again in a few minutes. |
 
-\`list\` and \`close\` fail with the same codes where they apply.
+\`update\`, \`list\` and \`close\` fail with the same codes where they apply.
 `,
 
   changing: `### Changing a remote the user already has

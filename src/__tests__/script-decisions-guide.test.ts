@@ -102,9 +102,14 @@ it('the guide teaches the agent tools, the grant behind them and what stays with
   assert.match(guide, /set_script_decisions, or customaise decisions set <id>\s+<jev\|openai-decisions\|gemini-decisions\|off> \[--sets HASH,HASH\]/);
   assert.match(guide, /Switching a\s+script's provider Off is always allowed/);
   for (const kept of [/provider keys/, /the device's Allow Script\s+Decisions switch/, /daily limits/, /pausing this device/,
-    /runaway loop \(loop_runaway\)/, /scripts shared with them/]) {
+    /runaway loop \(loop_runaway\)/]) {
     assert.match(guide, kept);
   }
+  // A shared script's provider is its settings: agents choose it too, and it
+  // follows the script's changes on this device (extension 1.7.1).
+  assert.doesNotMatch(guide, /choosing a provider for\s+scripts shared with them/);
+  assert.match(guide, /this holds for a script shared\s+with the person too/);
+  assert.match(guide, /A provider stays chosen when its script changes on this device: an update\s+from the script's source, a shared script's update, the person's own edit,/);
   assert.match(guide, /error type person_required \(CLI exit 6\)[\s\S]{0,80}tell\s+the person, and do not retry/);
   // The keep-on-edit rule, and its absence without the grant.
   assert.match(guide, /saves a script with export_script while Script Decisions is on\s+for agents, Customaise signs the\s+provider again for the new code/);
@@ -120,7 +125,7 @@ it('no surface an agent reads still says MCP or the CLI cannot choose a provider
     assert.match(text, /set_script_decisions|customaise decisions set/, `${name} does not name the way to choose a provider`);
     assert.doesNotMatch(text, /—/, name);
   }
-  assert.match(SERVER_INSTRUCTIONS, /No tool can turn that on, and keys, device access, daily limits, the device pause, runaway-loop pauses and shared scripts stay with the person/);
+  assert.match(SERVER_INSTRUCTIONS, /No tool can turn that on, and keys, device access, daily limits, the device pause and runaway-loop pauses stay with the person\. A shared script's provider is its settings, so an agent may choose it too\./);
 });
 
 // A fresh agent given only these documents (23 November 2026) found one

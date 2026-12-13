@@ -354,8 +354,8 @@ OpenAI Decisions API as given, Jev and Gemini receive none, and they do not chan
 answers are reused. Any other field is invalid_request. A second argument,
 { waitMs, reuse }, is optional. waitMs, in milliseconds from 0 to 300000
 counted from the call, bounds the whole wait, a wait for a place included:
-inputs not answered by then come back as { error: { code: 'pending' } } while
-their runs carry on. Asking again about the same inputs and questions, in any
+inputs not answered by then come back as { error: { code: 'pending', sent } }
+while their runs carry on. Asking again about the same inputs and questions, in any
 call, returns their answers without sending them twice. waitMs: 0 sends the
 inputs and returns them all pending. Without waitMs a call waits until its
 inputs are answered, each run for up to five minutes, so a long list can take
@@ -564,10 +564,13 @@ a "no".
 Once a provider is chosen, calls run automatically: there is no approval for
 each decision. WebMCP tool permissions are separate; an AgentScript tool may
 still need approval before it runs. A script cannot choose its provider or
-version, switch its questions on, allow a device or enter keys. Any change to
-the script's code, even a comment, asks for the provider to be chosen again,
-unless an agent saved it as Agents and Script Decisions describes. Reload
-matching tabs after installing or changing a script.
+version, switch its questions on, allow a device or enter keys. From
+extension 1.7.1 a provider stays chosen when the script's code changes on this
+device: an update from its source, the person's edit, or an agent's save with
+Script Decisions turned on. An agent's edit without it, a change from another
+device, or one made while the script is off asks for it to be chosen again
+(before 1.7.1, any change did, even a comment). Reload matching tabs after
+installing or changing a script.
 
 Keys are encrypted on the server and never reach scripts or the extension.
 Input text goes through Customaise to the chosen provider. Provider charges
@@ -584,9 +587,11 @@ Decisions. Only the person turns it on, through a protected confirmation in
 the extension; no MCP tool or CLI command can. While it is on, connected
 agents may, for a script on this device, choose its provider (Jev,
 OpenAI Decisions API or Gemini Decisions API), switch its question lists On or Off, and resume it when the
-loop guard paused it for repeating the same input (loop_repeat). Switching a
-script's provider Off is always allowed, without the grant and for a script
-shared with the person too. Both tools need extension 1.4.0 or later and
+loop guard paused it for repeating the same input (loop_repeat). A provider
+is the script's settings, not its code, so this holds for a script shared
+with the person too (from extension 1.7.1; before it, only the person chose
+one for a shared script). Switching a
+script's provider Off is always allowed, without the grant. Both tools need extension 1.4.0 or later and
 MCP/CLI 3.2.9 or later; an older extension answers extension_outdated. Choosing a
 provider that answers none of the script's question lists, or naming in sets a
 list it cannot answer, such as a Box question's with the OpenAI Decisions API,
@@ -600,10 +605,23 @@ Off and the others switched On.
   customaise scripts install prints too.
 - get_script_decisions, or customaise decisions [id], reads whether agents
   may manage Script Decisions, sign-in and plan, whether this device is
-  allowed or paused, which provider keys are saved, and each script's
-  provider and state: ready (its calls run), off (no provider), choose_again
-  (its code or this device's access changed since the provider was chosen),
-  paused (the loop guard) or invalid (problems in its code). With a
+  allowed or paused, which provider keys are saved (keySaved) and whether
+  the provider refused one the last time it was used (keyRejected), and each
+  script's provider and state: ready (a provider is chosen and its key is
+  usable; its calls run while the device is allowed and not paused and the
+  script is enabled), off (no provider),
+  choose_again (this device's access changed since the provider was chosen,
+  or its code changed in a way the provider does not follow: an agent's edit
+  without the grant, another device's edit, a change while the script was
+  off, or one made while the person was signed out), key_unavailable (no usable key is saved for its provider),
+  key_rejected (the provider refused the saved key the last time it was
+  used: calls fail with unauthorized until the person saves a new key or the
+  provider accepts this one again), paused (the loop guard) or invalid
+  (problems in its code). A paused script with a key state reads as the key
+  state and keeps its pausedReason.
+  Only the person can save a key, on their account page: tell them which
+  provider needs one. The two key states need extension 1.7.1; before it
+  such a script reads ready. With a
   script ID it adds the script's question lists with their hashes and On/Off
   state, the problems found in its code and today's decisions on this device.
 - set_script_decisions, or customaise decisions set <id>
@@ -618,14 +636,20 @@ Off and the others switched On.
 
 These stay with the person: provider keys, the device's Allow Script
 Decisions switch, daily limits, pausing this device, a script paused for a
-runaway loop (loop_runaway), choosing a provider for
-scripts shared with them, and the version held
+runaway loop (loop_runaway), and the version held
 for a script: when it cannot answer the script's questions, such as a Box
 question that Jev 1.13 does not take, choosing the provider again answers
 version_held. Such a refusal has
 error type person_required (CLI exit 6) and its message names the step: tell
 the person, and do not retry. Choose a provider only when the person wants
 one: its calls then run without asking and are billed to their provider key.
+
+A provider stays chosen when its script changes on this device: an update
+from the script's source, a shared script's update, the person's own edit,
+a version restored, or pages included or excluded. Customaise signs it again
+for the new version, as below, from extension 1.7.1. It is chosen again when
+the change came while the script was off, such as an update that asks for
+more and turns a shared script off.
 
 When an agent saves a script with export_script while Script Decisions is on
 for agents, Customaise signs the provider again for the new code if it was
@@ -669,7 +693,7 @@ A new script has no provider, and its first call stops with
 authorization_required and the steps in setup. When Script Decisions is on
 for agents (get_script_decisions; customaise decisions), choose one with
 set_script_decisions (customaise decisions set <id> <provider>): one whose
-key is saved (keySaved), and when several are, the one the person named, or
+key is saved (keySaved) and not refused (keyRejected), and when several are, the one the person named, or
 ask them. Say which you chose and that they can change it in the script's
 Decisions menu. The choice takes effect at once: no reload is needed for it,
 only for changed code. When it is not on for agents, the person chooses the
@@ -687,8 +711,14 @@ returns their answers without sending them twice.
 
 create throws an Error whose code says why. createMany returns errors per
 input and throws only when the whole call stops; error.results then holds a
-Decision or { error } for each input it sent (pending when its wait ran out)
-and null for each input it did not send. Thrown errors may also carry reason
+Decision or { error } for each input it sent (pending when its wait ran out,
+or when its run was still under way after five minutes) and null for each
+input it did not send. An input sent in a run whose reply was lost has its
+run's code, connection_uncertain or invalid_response, or connection_uncertain
+when a later try of its run was turned away: the provider may have seen it.
+When a call stops on its run, create's error has sent: true if its input may
+have reached the provider and false if it did not.
+Thrown errors may also carry reason
 and resetAtMs (milliseconds since 1970), and
 an input's error its provider field: the provider's own status, type, code,
 param, message and requestId (for its support), each when it gave one. A
@@ -754,20 +784,37 @@ list of the steps, as sentences. Treat a code not listed here as not answered.
   is free and not counted). It carries
   resetAtMs, the next midnight UTC; stop until then. Customaise sets no daily
   limit of its own.
-- connection_uncertain, rate_limited: the reply was lost, or Customaise was
-  busy or at its limit of 3,000 requests a minute for an account, and the
-  extension has already sent the same request up to three times in all, so a
-  provider may have seen it more than once; it counts once toward the loop
-  guard. Try again in a few
-  minutes. On one input, rate_limited is the provider's own (below).
+- connection_uncertain: the reply was lost, or Customaise was busy, and the
+  extension had already sent the same request up to three times in all, so a
+  provider may have seen it more than once. It counts once toward the loop
+  guard. Try again in a few minutes.
+- rate_limited: Customaise turned the request away at its limit of 3,000
+  requests a minute for an account, after the extension had sent it up to
+  three times in all. Nothing reached the provider, and the loop guard does
+  not count it, unless an earlier try's reply was lost: its inputs then say
+  connection_uncertain in error.results (create's error has sent: true), and
+  the loop guard counts them. Try
+  again in a few minutes. On one input, rate_limited is the provider's own
+  (below).
 - busy: 16 runs from this script on this page, such as runs from calls that
   outlasted their waitMs, stayed under way for the whole wait; a call waits
   for a place before it gives this. Wait for them to finish, then call again.
 - pending: waitMs ran out before this input was answered. It is still being
   answered; ask again. create throws it, createMany returns it for that input.
+  Without waitMs, a run still under way after five minutes stops the call:
+  createMany's error.results has pending for its inputs, and create throws
+  the call's code. sent is true once its run went to the provider, or may
+  have: the loop guard counts it until it is answered. sent is false while
+  its run has not gone: it waits for its turn on the page or for a retry
+  after Customaise turned it away, or it will not go. Ask again with the same
+  input: it is sent then unless it is on its way, and never twice. Do not
+  send it with reuse: false, which sends it even then.
 - Per input, from the provider: createMany returns these on the input, with
   no message, and create throws them with a message saying what to do.
-  unauthorized (the provider refused the saved key), access_denied (the key
+  unauthorized (the provider refused the saved key; get_script_decisions
+  then shows the script as key_rejected until the person saves a new key
+  or the provider accepts this one again),
+  access_denied (the key
   may not use this model), quota_exceeded (no credit left, or a spending or
   usage limit reached; waiting does not clear it), rate_limited and overloaded
   (still turned away after the waits below), invalid_request (refused as not
@@ -799,8 +846,10 @@ list of the steps, as sentences. Treat a code not listed here as not answered.
   browser answers the same questions about the same input from what it
   received, without sending, while the script's provider and version stay the
   same. Keep answers you need longer yourself, for example with GM_setValue
-  keyed by the input. An input that failed after the provider may have read
-  it is sent again and counts toward the loop guard.
+  keyed by the input. Only answers and refusals are kept: an input that ended
+  with an error is sent again the next time a call reaches the provider. An
+  input that failed after the provider may have read it is sent again and
+  counts toward the loop guard.
 - A call as the page loads is right only when the user asked for the page
   itself to change (dim, label, sort) each time they open it. Then every
   visit sends the inputs this browser has not judged in the last 24 hours,

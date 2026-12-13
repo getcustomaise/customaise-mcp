@@ -12,7 +12,7 @@
  * Deliberately small. It stores what the user chose and nothing derived.
  */
 
-import { mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, renameSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tokenPath } from '../daemon.js';
 import { createHash } from 'node:crypto';
@@ -33,7 +33,7 @@ export interface CliState {
 export function readState(): CliState {
   try {
     const raw = JSON.parse(readFileSync(statePath(), 'utf-8'));
-    return raw && Number.isSafeInteger(raw.tabId) && raw.tabId >= 0 ? { tabId: raw.tabId } : {};
+    return raw && Number.isSafeInteger(raw.tabId) && raw.tabId >= 1 ? { tabId: raw.tabId } : {};
   }
   catch { return {}; }
 }
@@ -54,4 +54,9 @@ export function writeState(next: CliState): void {
 export function resolveTab(explicit: number | undefined): number | undefined {
   if (explicit !== undefined) return explicit;
   return readState().tabId;
+}
+
+/** Forget the remembered tab: later commands act on the active one again. */
+export function clearState(): void {
+  try { rmSync(statePath(), { force: true }); } catch { /* nothing was remembered */ }
 }

@@ -32,6 +32,12 @@ describe('cli state', () => {
     assert.equal(state.resolveTab(undefined), 7);
   });
 
+  it('ignores a remembered tab 0 written by an older version, which reached the active tab', () => {
+    state.writeState({ tabId: 0 });
+    assert.deepEqual(state.readState(), {});
+    assert.equal(state.resolveTab(undefined), undefined);
+  });
+
   it('lets an explicit flag win over the sticky tab', () => {
     state.writeState({ tabId: 7 });
     assert.equal(state.resolveTab(11), 11);
@@ -40,6 +46,14 @@ describe('cli state', () => {
   it('returns undefined with no flag and no sticky tab, so the extension picks the active tab', () => {
     state.writeState({});
     assert.equal(state.resolveTab(undefined), undefined);
+  });
+
+  it('forgets the sticky tab when asked, and forgetting nothing is not an error', () => {
+    state.writeState({ tabId: 7 });
+    state.clearState();
+    assert.equal(state.resolveTab(undefined), undefined);
+    state.clearState();
+    assert.deepEqual(state.readState(), {});
   });
 
   it('isolates sticky tabs between working directories', () => {

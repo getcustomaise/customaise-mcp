@@ -68,6 +68,10 @@ export function exitCodeForErrorType(type: string | undefined): number {
     // or a code this build does not name). Something upstream is uncertain,
     // so the next step is reading the state again, not repeating the change.
     case 'service_unavailable':
+    // The account's plan could not be read just now (no network yet after a
+    // wake, a slow or failing billing check). Nothing was refused on policy:
+    // the same call works once the check answers. It fell to 1 before.
+    case 'entitlement_unavailable':
     case 'dispatch_timeout':       return EXIT.UNAVAILABLE;
     // Emitted by the CLI itself for a payload-level `success: false`, so the
     // map has to know it: we publish this string in our own JSON, and a
